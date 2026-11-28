@@ -4,7 +4,7 @@
 
 Codex 问答已通过 WakeWire 托管原生连接；接口、部署和后续开发入口见 [WakeWire 接入说明](docs/wakewire.md)。原模型、图文消息、流式回复、停止、分叉、界面和导出合同保持不变。
 
-Windows 悬浮式知识采集工具：划词朗读、图文提问、多轮问答与组合制卡，统一导出到 Anki 或 RemNote。活动源码位于本仓库；用户草稿、凭据、模型回合和学习库数据不进入 Git。
+Windows 悬浮式知识采集工具，支持划词朗读、图文提问、多轮问答与组合制卡，可保存到 GraspMemoEdu、Anki 或 RemNote。用户草稿、凭据、模型回合和学习库数据保存在运行环境。
 
 [Windows 安装、更新与功能配置](docs/windows-distribution.md)
 
@@ -45,7 +45,7 @@ API 调用新增 OpenAI Responses 路径，原 DeepSeek 路径保留；按接口
 - Anki 背面保留完整正面及分割线，精确旧托管模板可升级，自定义模板不覆盖；RemNote 按类型/模式与日期组织，核验后后台打开页面并选中正文。
 - 设置中的模型、语音、上下文和导出目标通过应用界面维护；内置规则在 `modes`，个人覆盖和运行数据在 `D:/AppData/KnowledgeClipper`。
 
-先看[现行完整流程](docs/workflow-overview.md)，了解从采集、问答、制卡到双端导入、历史与恢复的全链路。完整用法、设置文件、连接恢复、导出合同见 [问答与组合制卡](docs/chat-workflow.md)。RemNote 产品集成使用[专用 host](remnote-host/README.md)及[独立插件](remnote-plugin/README.md)，不依赖 MCP。
+先看[现行完整流程](docs/workflow-overview.md)，了解采集、问答、制卡、导入与历史恢复。完整用法、设置文件、连接恢复、导出合同见 [问答与组合制卡](docs/chat-workflow.md)。RemNote 产品集成使用[专用 host](remnote-host/README.md)及[独立插件](remnote-plugin/README.md)，不依赖 MCP。
 
 ## 构建与验证
 
