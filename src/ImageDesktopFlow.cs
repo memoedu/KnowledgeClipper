@@ -24,6 +24,7 @@ internal sealed class ImageDesktopFlow : IDisposable
     private readonly Dictionary<string, ImagePreparationForm> forms = new();
     private readonly Dictionary<string, ImageMaterialJob> activeJobs = new();
     private readonly Dictionary<string, Task<bool>> processingTasks = new();
+    internal bool CanRestartForUpdate => processingTasks.Count == 0;
     private readonly ImagePreparation preparation;
     private readonly Func<ClipboardSnapshot> clipboard;
     internal ImageDesktopFlow(Form owner, AppConfig config, LanguageDesktopFlow language, ExcerptDesktopFlow excerpt, Func<ClipboardSnapshot> clipboard = null)

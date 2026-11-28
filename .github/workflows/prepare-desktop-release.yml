@@ -1,0 +1,73 @@
+name: Prepare Windows release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Windows version (major.minor.patch)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.repository == 'memoedu/KnowledgeClipper' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.424'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Build and package
+        shell: pwsh
+        run: |
+          if ($env:RELEASE_VERSION -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
+              throw 'Specify a stable major.minor.patch version.'
+          }
+          $root = Join-Path $env:RUNNER_TEMP 'knowledge-clipper'
+          $build = Join-Path $root 'build'
+          $dotnet = (Get-Command dotnet -CommandType Application).Source
+          $env:NUGET_PACKAGES = Join-Path $root 'nuget'
+          $vpk = Join-Path $root 'vpk'
+          & $dotnet tool install vpk --version 1.2.161 --tool-path $vpk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $arguments = @{
+              DotnetPath = $dotnet
+              BuildOutput = $build
+              BuildCache = Join-Path $root 'obj'
+              NpmCache = Join-Path $root 'npm'
+              NugetCache = $env:NUGET_PACKAGES
+          }
+          & ./build.ps1 @arguments
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $package = @{
+              Version = $env:RELEASE_VERSION
+              BuildDirectory = Join-Path $build 'RemNoteQuickClipper.Desktop/Release/net8.0-windows/win-x64'
+              OutputDirectory = Join-Path $root 'release'
+              Vpk = Join-Path $vpk 'vpk.exe'
+          }
+          & ./tools/New-WindowsRelease.ps1 @package
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-v${{ inputs.version }}
+          path: |
+            ${{ runner.temp }}/knowledge-clipper/release/assets/KnowledgeClipper-win-Setup.exe
+            ${{ runner.temp }}/knowledge-clipper/release/assets/KnowledgeClipper-win-Setup.sha256
+            ${{ runner.temp }}/knowledge-clipper/release/assets/*-full.nupkg
+            ${{ runner.temp }}/knowledge-clipper/release/assets/releases.win.json
+          if-no-files-found: error
+          compression-level: 0

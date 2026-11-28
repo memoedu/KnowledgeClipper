@@ -30,6 +30,7 @@ namespace KnowledgeClipper
         public string LegacyCompatibilityRuntimePathNote { get; set; }
         public string FfplayPath { get; set; }
         public string WorkDirectory { get; set; }
+        public bool PublicDistribution { get; set; }
         public string TargetDocumentTitle { get; set; }
         public string DateFormat { get; set; }
         public string DeepSeekBaseUrl { get; set; }
@@ -42,6 +43,24 @@ namespace KnowledgeClipper
             var json = File.ReadAllText(path, Encoding.UTF8);
             var config = Json.New().Deserialize<AppConfig>(json);
             config.WorkDirectory = Environment.ExpandEnvironmentVariables(config.WorkDirectory ?? "");
+            if (config.PublicDistribution)
+            {
+                var dataOverride = Environment.GetEnvironmentVariable("KNOWLEDGECLIPPER_DATA");
+                if (!string.IsNullOrWhiteSpace(dataOverride))
+                {
+                    if (!Path.IsPathFullyQualified(dataOverride))
+                        throw new InvalidDataException("KNOWLEDGECLIPPER_DATA 必须指向绝对路径。");
+                    config.WorkDirectory = Path.GetFullPath(dataOverride);
+                }
+                var installRoot = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
+                var relativeData = Path.GetRelativePath(installRoot, config.WorkDirectory);
+                if (!Path.IsPathRooted(relativeData) && relativeData != ".." &&
+                    !relativeData.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                    throw new InvalidDataException("数据目录必须位于程序安装目录之外。");
+                config.NodePath = ResolveProgram("node.exe", config.WorkDirectory);
+                config.PythonPath = ResolveProgram("python.exe", config.WorkDirectory);
+                config.FfplayPath = ResolveProgram("ffplay.exe", config.WorkDirectory);
+            }
             config.RemnoteMcpUrl = LoopbackProviderOverrides.ResolveRemNoteMcpUrl(config.RemnoteMcpUrl);
             if (string.IsNullOrWhiteSpace(config.TargetDocumentTitle)) config.TargetDocumentTitle = "剪藏";
             if (string.IsNullOrWhiteSpace(config.DateFormat)) config.DateFormat = "yyyy-MM-dd";
@@ -49,6 +68,20 @@ namespace KnowledgeClipper
             if (string.IsNullOrWhiteSpace(config.DeepSeekModel)) config.DeepSeekModel = "deepseek-chat";
             if (config.DeepSeekMaxRetries < 1) config.DeepSeekMaxRetries = 3;
             return config;
+        }
+
+        private static string ResolveProgram(string name, string dataRoot)
+        {
+            var userProgram = Path.Combine(dataRoot, "tools", name);
+            if (File.Exists(userProgram)) return userProgram;
+            foreach (var entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
+            {
+                var directory = entry.Trim().Trim('"');
+                if (!Path.IsPathFullyQualified(directory)) continue;
+                var candidate = Path.Combine(directory, name);
+                if (File.Exists(candidate)) return candidate;
+            }
+            return userProgram;
         }
 
         public static AppConfig Load(string path)

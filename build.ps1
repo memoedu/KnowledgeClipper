@@ -4,6 +4,8 @@ param(
     [string]$DotnetPath = 'D:\Applications\RemNoteQuickClipperRuntime\dotnet-sdk-8.0.424\dotnet.exe',
     [string]$BuildOutput = 'D:\Artifacts\KnowledgeClipper\build',
     [string]$BuildCache = 'D:\Caches\KnowledgeClipper\build',
+    [string]$NpmCache = 'D:\Caches\npm-cache',
+    [string]$NugetCache = 'D:\Caches\NuGet\packages',
     [switch]$InstallShortcut
 )
 $ErrorActionPreference = 'Stop'
@@ -16,12 +18,12 @@ if ($running) { throw "构建目标正在使用中：$clipperExecutable。请改
 if (-not (Test-Path -LiteralPath $DotnetPath)) { throw '请用 -DotnetPath 指定 .NET 8 SDK 的 dotnet.exe。' }
 if (-not (Test-Path -LiteralPath (Join-Path $projectRoot 'helpers\node_modules\selection-hook\package.json')) -or
     -not (Test-Path -LiteralPath (Join-Path $projectRoot 'helpers\node_modules\@resvg\resvg-js\package.json'))) {
-    & npm ci --prefix (Join-Path $projectRoot 'helpers') --cache 'D:\Caches\npm-cache' --no-audit --no-fund
+    & npm ci --prefix (Join-Path $projectRoot 'helpers') --cache $NpmCache --no-audit --no-fund
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
-$env:NUGET_PACKAGES = 'D:\Caches\NuGet\packages'
+$env:NUGET_PACKAGES = $NugetCache
 $chatRoot = Join-Path $projectRoot 'web\chat'
-& npm ci --prefix $chatRoot --cache 'D:\Caches\npm-cache' --no-audit --no-fund
+& npm ci --prefix $chatRoot --cache $NpmCache --no-audit --no-fund
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $env:KC_CHAT_OUTPUT = Join-Path $BuildOutput 'chat-view'
 & npm run build --prefix $chatRoot

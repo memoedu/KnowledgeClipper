@@ -14,13 +14,15 @@ namespace KnowledgeClipper;
 internal sealed class LanguageSettingsForm : Form
 {
     private readonly CancellationTokenSource lifetime = new();
-    private readonly StreamingSpeech previewSpeech = new(Path.Combine(AppContext.BaseDirectory, "helpers", "stream_speech.py"), @"D:\Caches\KnowledgeClipper\settings-preview");
+    private readonly StreamingSpeech previewSpeech;
     private ClipDraft previewDraft;
     private Action unsubscribeSettings;
     internal Action OpenExcerptDestination { get; set; }
 
     internal LanguageSettingsForm(LanguageDesktopFlow flow, string dataRoot)
     {
+        previewSpeech = new StreamingSpeech(Path.Combine(AppContext.BaseDirectory, "helpers", "stream_speech.py"),
+            Path.Combine(flow.DesktopCacheDirectory, "settings-preview"));
         SuspendLayout();
         Text = "知识剪藏设置"; Name = AccessibleName = "knowledge-clipper.language.settings";
         Width = 800; Height = 720; MinimumSize = new Size(650, 540); Font = new Font("微软雅黑", 10); StartPosition = FormStartPosition.CenterParent;

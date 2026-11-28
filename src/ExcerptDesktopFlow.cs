@@ -25,6 +25,7 @@ internal sealed class ExcerptDesktopFlow : IDisposable
     private Form history;
     private bool capturing;
     private readonly CancellationTokenSource lifetime = new();
+    internal bool CanRestartForUpdate => !capturing && quickSessions.Count == 0;
     internal event Action<ExcerptSession> SessionChanged;
     internal event Action<string> QuickFeedback;
     private void ReportQuickFeedback(string message)

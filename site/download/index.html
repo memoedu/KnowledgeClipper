@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="下载零碎知识剪藏的 Windows 桌面版，查看安装、更新与连接说明。">
+  <title>零碎知识剪藏 · Windows 下载</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./release.js"></script>
+</head>
+<body>
+  <main>
+    <section class="download" aria-labelledby="product">
+      <div>
+        <h1 id="product">零碎知识剪藏</h1>
+        <p class="intro">复制一段文字或一张图片，就能从浮点入口开始摘录、提问或制卡。整理后可导出到 Anki 或 RemNote。</p>
+      </div>
+      <div class="installer">
+        <h2>Windows 桌面版</h2>
+        <p id="release-meta" aria-live="polite">Windows 10 / 11 · x64</p>
+        <a id="download" class="button" href="https://github.com/memoedu/KnowledgeClipper/releases?q=windows-v">查看 Windows 版本</a>
+        <div class="release-links">
+          <a id="changes" href="https://github.com/memoedu/KnowledgeClipper/releases?q=windows-v">发布记录</a>
+          <a id="checksum" hidden>SHA-256 校验值</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="instructions" aria-labelledby="install">
+      <div>
+        <h2 id="install">安装与使用</h2>
+        <p>下载安装程序后双击运行，从「开始」菜单打开零碎知识剪藏。界面依赖 Microsoft Edge WebView2，安装程序会在缺少时尝试安装。</p>
+        <p>问答、朗读、OCR 和导出需要各自的服务或本机组件。首次使用可在托盘打开设置，按需连接。</p>
+        <a href="https://github.com/memoedu/KnowledgeClipper/blob/main/docs/windows-distribution.md#首次配置">查看功能配置</a>
+      </div>
+      <div>
+        <h2>保持更新</h2>
+        <p>桌面版运行时会定期检查并下载新版。在托盘右键选择「软件更新」，可手动检查、关闭自动检查，或在方便时重启安装。</p>
+        <p>草稿、设置和连接信息保存在用户数据目录，升级时继续使用。</p>
+      </div>
+    </section>
+
+    <footer>
+      <a href="https://github.com/memoedu/KnowledgeClipper">GitHub 项目</a>
+      <a href="https://github.com/memoedu/KnowledgeClipper/issues">反馈问题</a>
+    </footer>
+  </main>
+</body>
+</html>

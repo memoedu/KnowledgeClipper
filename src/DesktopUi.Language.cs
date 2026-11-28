@@ -42,7 +42,7 @@ internal sealed partial class BoundClipperForm
     internal void EnableLanguageWorkflow()
     {
         languageFlow = new LanguageDesktopFlow(this, config.WorkDirectory,
-            message => SetStatus(message, Color.FromArgb(38, 90, 150), Color.FromArgb(238, 245, 255)), settings);
+            message => SetStatus(message, Color.FromArgb(38, 90, 150), Color.FromArgb(238, 245, 255)), settings, config);
         excerptFlow = new ExcerptDesktopFlow(this, config.WorkDirectory, languageFlow.Settings,
             message => SetStatus(message, Color.FromArgb(38, 90, 150), Color.FromArgb(238, 245, 255)));
         languageFlow.QuickFeedback += ShowQuickFeedback;
