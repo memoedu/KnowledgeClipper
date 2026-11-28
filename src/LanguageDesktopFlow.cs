@@ -35,17 +35,23 @@ internal sealed partial class LanguageDesktopFlow : IDisposable
     private bool capturing;
     private readonly CancellationTokenSource lifetime = new();
     internal bool IsPlaying => speech.IsPlaying;
+    internal bool CanRestartForUpdate => !capturing && !IsPlaying && contentTasks.Count == 0;
+    internal string DesktopCacheDirectory { get; }
     internal LanguageSettings Settings { get; private set; }
     internal event Action SettingsChanged;
     internal string SettingsPath => Path.Combine(dataRoot, "language-settings.json");
     internal string ModeOverrides => Path.Combine(dataRoot, "modes");
     internal string ModeDefaults => Path.Combine(baseRoot, "modes");
 
-    public LanguageDesktopFlow(Form owner, string dataRoot, Action<string> status, UserSettings initial)
+    public LanguageDesktopFlow(Form owner, string dataRoot, Action<string> status, UserSettings initial, AppConfig config = null)
     {
         this.owner = owner; this.dataRoot = dataRoot; this.status = status;
         baseRoot = AppContext.BaseDirectory;
-        Settings = File.Exists(SettingsPath) ? WorkflowJson.Read<LanguageSettings>(SettingsPath) : new LanguageSettings
+        DesktopCacheDirectory = config?.PublicDistribution == true
+            ? Path.Combine(dataRoot, "cache")
+            : @"D:\Caches\KnowledgeClipper";
+        var hasSavedSettings = File.Exists(SettingsPath);
+        Settings = hasSavedSettings ? WorkflowJson.Read<LanguageSettings>(SettingsPath) : new LanguageSettings
         {
             AnkiRootDeck = DeckRouting.DefaultRoot, AnkiDeck = DeckRouting.DefaultRoot,
             Voice = initial.ChineseVoice, EnglishVoice = initial.EnglishVoice,
@@ -53,11 +59,13 @@ internal sealed partial class LanguageDesktopFlow : IDisposable
             VolumePercent = initial.VolumePercent, PitchHz = initial.PitchHz,
             ContextEnabled = initial.ContextModeEnabled, ContextGranularity = initial.ContextGranularity
         };
+        if (!hasSavedSettings && config?.PublicDistribution == true)
+            Settings = Settings with { NodePath = config.NodePath, PythonPath = config.PythonPath, FfplayPath = config.FfplayPath };
         Settings = Settings with { OriginalImageMode = Settings.OriginalImageMode ?? initial.OriginalImageMode };
         Settings.Validate();
         store = new DraftStore(dataRoot);
         historyLookup = new LanguageHistoryLookup(dataRoot);
-        speech = new StreamingSpeech(Path.Combine(baseRoot, "helpers", "stream_speech.py"), @"D:\Caches\KnowledgeClipper\audio");
+        speech = new StreamingSpeech(Path.Combine(baseRoot, "helpers", "stream_speech.py"), Path.Combine(DesktopCacheDirectory, "audio"));
         speech.Prepare(Settings);
         capture = new LanguageDesktopCapture(Path.Combine(baseRoot, "helpers", "selection.cjs"));
         lastSpeech = HistoryRecords.LastLanguageSpeech(store);

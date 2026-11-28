@@ -44,6 +44,9 @@ namespace KnowledgeClipper
         [STAThread]
         private static int Main(string[] args)
         {
+#if CLIPPER_RELEASE_UPDATES
+            Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
+#endif
             InitializeDpi();
             if (args != null && args.Length == 1 && string.Equals(args[0], "--startup-diagnostic", StringComparison.Ordinal))
                 return StartupDiagnostics.Run(AppDomain.CurrentDomain.BaseDirectory, Console.Out);
@@ -80,6 +83,9 @@ namespace KnowledgeClipper
                     using (var form = new BoundClipperForm(desktop))
                     {
                         form.EnableLanguageWorkflow();
+#if CLIPPER_RELEASE_UPDATES
+                        DesktopReleaseUpdates.Attach(form, config);
+#endif
                         if (launchView != DesktopLaunchView.Default)
                             form.Shown += async delegate { await form.OpenLaunchViewAsync(launchView); };
                         Application.Run(form);

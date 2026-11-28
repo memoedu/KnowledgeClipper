@@ -1,0 +1,27 @@
+# Windows 桌面版
+
+从 [Windows 发布记录](https://github.com/memoedu/KnowledgeClipper/releases?q=windows-v) 下载 `KnowledgeClipper-win-Setup.exe`。适用于 Windows 10 和 Windows 11 的 x64 系统。安装程序内含 .NET 运行时，缺少 WebView2 时会尝试安装。安装完成后可从「开始」菜单打开「零碎知识剪藏」。
+
+桌面版运行时会检查并下载更新。右键托盘图标，选择「软件更新」，可以检查新版、关闭自动检查，或在操作完成后重启安装。更新包通过完整性校验后才会进入待安装状态。公开版默认把数据保存在 `%LOCALAPPDATA%\MemoEdu\KnowledgeClipperData`，升级只更换程序文件。如需自选数据目录，可在首次启动前将用户环境变量 `KNOWLEDGECLIPPER_DATA` 设为程序安装目录之外的绝对路径。
+
+## 首次配置
+
+从托盘打开「设置」。如果只做摘录，可以先配置目标知识库，再按需配置模型和语音。
+
+| 功能 | 所需设置 |
+| --- | --- |
+| 划词取上下文、SVG 转换 | 安装 Node.js 并加入 PATH，或在设置中填入 `node.exe` 的完整路径。 |
+| API 问答和制卡 | 在使用的模型供应商处开通 API，设置供应商、模型和凭据。Codex 问答另需已登录的 Codex 运行时或 WakeWire。 |
+| Anki / RemNote 导出 | Anki 需安装并打开 AnkiConnect。RemNote 需安装项目的 [专用 host](../remnote-host/README.md) 和 [插件](../remnote-plugin/README.md)，再绑定自己的目标目录。 |
+| 朗读和部分识图 | 在设置中配置 Python；朗读另需 ffplay 和对应语音服务。MiMo/OpenAI 朗读使用 MimoTTS Python 适配器，MinerU OCR 需自备可调用的 MinerU 脚本和凭据。 |
+
+已有本机构建版的用户应先保留原程序和数据目录。公开安装版启动时使用自己的数据目录，旧数据可在退出旧版后由用户指定原目录接入。需要沿用旧版的外部服务时，在新版本中核对连接和路径。
+
+## 维护者发布
+
+1. 在待发布的已核验提交上，使用 `Prepare Windows release` 工作流构建发行资产，或使用 `build.ps1` 在本地输出一个全新 Windows 构建。构建用 .NET 8.0.424、Node 和 Python。构建输出和数据目录分开。
+2. 使用固定版本的 Velopack CLI `vpk 1.2.161` 运行 `tools/New-WindowsRelease.ps1`，传入三段版本号、包含 `KnowledgeClipper.exe` 的构建目录、全新输出目录和 vpk 路径。脚本会换入公开默认配置，检查启动和更新包完整性。包只使用正式应用 ID `KnowledgeClipper`，并发布到 `win` 通道。
+3. 在隔离环境完成首次安装和从上一版升级，再创建 `windows-v<版本>` 的 GitHub Release，指向已核验的提交。上传 `KnowledgeClipper-win-Setup.exe`、安装包的 `.sha256`、`releases.win.json` 及其引用的 `*-full.nupkg`。当前没有商业代码签名，发布说明须如实注明。网页依赖和公式运行时继续使用各自的标签。
+4. 首次启用 GitHub Pages 时把发布源设为 GitHub Actions。公开 Windows Release 时，`Desktop download page` 会选择最高的已发布桌面版本，更新下载页。若由使用 `GITHUB_TOKEN` 的作业发布，则手动运行该工作流。发布后回读下载按钮、安装包、校验值和更新清单。
+
+从源码运行的开发构建继续用现有部署入口。公开升级路径使用 Velopack，以发行清单中的版本为准，校验通过后替换程序目录。

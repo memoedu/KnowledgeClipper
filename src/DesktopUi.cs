@@ -1299,7 +1299,12 @@ namespace KnowledgeClipper
         }
 
         private void HideToTray() { dragging = false; Hide(); }
-        private void ExitApplication() { explicitExit = true; Close(); }
+        internal bool CanRestartForUpdate => !busy && !inlineInputActive && !inlineSubmitInProgress &&
+            !inlineActivationPending && (languageFlow?.CanRestartForUpdate ?? true) &&
+            (excerptFlow?.CanRestartForUpdate ?? true) && (imageFlow?.CanRestartForUpdate ?? true) &&
+            !Application.OpenForms.Cast<Form>().Any(window => window != this && window.Visible);
+
+        internal void ExitApplication() { explicitExit = true; Close(); }
         private void RestoreFromTray() { if (IsDisposed) return; WindowState = FormWindowState.Normal; EnsureWindowSize(); Location = EnsureVisible(Location); Show(); TopMost = true; BringToFront(); }
         private Size LoadSize() { try { var path = Path.Combine(config.WorkDirectory, "size.txt"); if (File.Exists(path)) { var p = File.ReadAllText(path).Split(','); int width, height; if (p.Length == 2 && int.TryParse(p[0], out width) && int.TryParse(p[1], out height)) return ClampSize(new Size(width, height)); } } catch { } return DefaultClientSize; }
         private Point LoadPosition() { try { var path = Path.Combine(config.WorkDirectory, "position.txt"); if (File.Exists(path)) { var p = File.ReadAllText(path).Split(','); int x, y; if (p.Length == 2 && int.TryParse(p[0], out x) && int.TryParse(p[1], out y)) return EnsureVisible(new Point(x, y)); } } catch { } var area = Screen.PrimaryScreen.WorkingArea; return new Point(area.Right - Width - 20, area.Top + area.Height / 3); }

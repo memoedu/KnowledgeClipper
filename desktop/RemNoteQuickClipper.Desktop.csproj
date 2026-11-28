@@ -23,14 +23,17 @@
     <Deterministic>true</Deterministic>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
+    <DefineConstants>$(DefineConstants);CLIPPER_RELEASE_UPDATES</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="..\licenses\Markdig.txt" Link="licenses\Markdig.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\licenses\Velopack.txt" Link="licenses\Velopack.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(NuGetPackageRoot)\microsoft.web.webview2\1.0.4258.31\LICENSE.txt" Link="licenses\Microsoft.Web.WebView2.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(NuGetPackageRoot)\microsoft.web.webview2\1.0.4258.31\NOTICE.txt" Link="licenses\Microsoft.Web.WebView2-NOTICE.txt" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\src\Core.cs" Link="Core.cs" />
     <Compile Include="..\src\DesktopSettingsDomain.cs" Link="DesktopSettingsDomain.cs" />
     <Compile Include="..\src\Program.cs" Link="Program.cs" />
+    <Compile Include="..\src\DesktopReleaseUpdates.cs" Link="DesktopReleaseUpdates.cs" />
     <Compile Include="..\src\ProjectSettingsForm.cs" Link="ProjectSettingsForm.cs" />
     <Compile Include="..\src\ProjectSettingsForm.RemNote.cs" Link="ProjectSettingsForm.RemNote.cs" />
     <Compile Include="..\src\DesktopDestinationSettingsPublisher.cs" Link="DesktopDestinationSettingsPublisher.cs" />
@@ -82,5 +85,6 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4258.31" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>
 </Project>
