@@ -100,7 +100,7 @@ internal sealed class ExcerptDesktopFlow : IDisposable
         try
         {
             using var request = new HttpClient { Timeout = TimeSpan.FromSeconds(180) };
-            await FloatingQuickImport.ExcerptAsync(session, store, new CardImportRouter(request), lifetime.Token);
+            await FloatingQuickImport.ExcerptAsync(session, store, LanguageGraspMemoEdu.Router(request, dataRoot), lifetime.Token);
             status("快捷摘录已完成 · " + ExportRouting.ResultSummary(ExcerptCards.Get(session, store, session.Cards[0].Id)));
             ReportQuickFeedback("摘录成功 · " + ExportRouting.ResultSummary(ExcerptCards.Get(session, store, session.Cards[0].Id)));
         }
@@ -151,7 +151,7 @@ internal sealed class ExcerptDesktopFlow : IDisposable
         }, async (ids, ct, changed) =>
         {
             using var request = new HttpClient { Timeout = TimeSpan.FromSeconds(180) };
-            await ExcerptCards.ImportAsync(session, store, new CardImportRouter(request), ids, ct, changed);
+            await ExcerptCards.ImportAsync(session, store, LanguageGraspMemoEdu.Router(request, dataRoot), ids, ct, changed);
         });
         form.CardsChanged += changed => SessionChanged?.Invoke(changed);
         // The topmost capture bar must not make the card editor topmost too.

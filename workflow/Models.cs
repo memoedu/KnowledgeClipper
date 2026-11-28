@@ -46,7 +46,7 @@ public sealed record CaptureMaterial(string SelectedText, string? ContextText, s
 
 public enum PracticeChoice { Both, Reading, Writing }
 public enum ImportState { Unconfirmed, Ready, Writing, Unknown, Verified, Failed }
-public enum ExportDestination { Anki, RemNote }
+public enum ExportDestination { Anki, RemNote, GraspMemoEdu }
 
 public sealed record LanguageFields(string? Pronunciation, string? Meaning, string? GeneratedSentence, int? GeneratedTargetStart)
 {
@@ -279,6 +279,8 @@ public sealed class ClipDraft
     public AnkiNoteDraft? ConfirmedNote { get; set; }
     public ExportDestination? ConfirmedDestination { get; set; }
     public RemNoteExportPlan? ConfirmedRemNote { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public GraspMemoEduItem[]? ConfirmedStudy { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ConfirmedStudyAccount { get; set; }
     public RemNoteImportReceipt? RemNoteResult { get; set; }
     public string? RemNoteRevealError { get; set; }
     public ImportState ImportState { get; set; }

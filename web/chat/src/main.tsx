@@ -154,7 +154,8 @@ function CardEditor({card,state,onIntegrate}:{card:Card;state:State;onIntegrate:
     <div className="export"><span role="status">{state.exportStatus[card.id]||(state.study?'草稿':'尚未导出')}</span>
       {state.study?<ActionButton className="primary" disabled={state.busy||frozen} onClick={()=>send('export',{cardId:card.id,destination:'study'})}>保存到个人自由学习</ActionButton>:<>
       <ActionButton className="primary" disabled={state.busy} onClick={()=>send('export',{cardId:card.id,destination:'RemNote'})}>确认并导入 RemNote</ActionButton>
-      <ActionButton disabled={state.busy} onClick={()=>send('export',{cardId:card.id,destination:'Anki'})}>确认并导入 Anki</ActionButton></>}</div>
+      <ActionButton disabled={state.busy} onClick={()=>send('export',{cardId:card.id,destination:'Anki'})}>确认并导入 Anki</ActionButton>
+      <ActionButton disabled={state.busy} onClick={()=>send('export',{cardId:card.id,destination:'GraspMemoEdu'})}>保存到 GraspMemoEdu</ActionButton></>}</div>
   </div>;
 }
 

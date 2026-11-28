@@ -216,7 +216,7 @@ internal sealed partial class LanguageDesktopFlow : IDisposable
         var existing = forms.FirstOrDefault(f => !f.IsDisposed && f.Draft.Id == draft.Id);
         if (existing != null) { existing.Show(); existing.Activate(); return existing; }
         var form = new LanguageDraftForm(draft, store,
-            async () => { try { using var request = new HttpClient { Timeout = TimeSpan.FromSeconds(180) }; await new CardImportRouter(request).ImportAsync(draft, store); } finally { Changed(draft, null); } },
+            async () => { try { using var request = new HttpClient { Timeout = TimeSpan.FromSeconds(180) }; await LanguageGraspMemoEdu.Router(request, dataRoot).ImportAsync(draft, store); } finally { Changed(draft, null); } },
             () => { languageEntryEpoch++; return PlayAsync(draft, true); }, Stop);
         forms.Add(form);
         form.RetryContent += () => _ = ProcessAsync(draft, form);
@@ -248,7 +248,7 @@ internal sealed partial class LanguageDesktopFlow : IDisposable
             lifetime.Token.ThrowIfCancellationRequested();
             using var request = new HttpClient { Timeout = TimeSpan.FromSeconds(180) };
             var awaitingAnki = false;
-            try { await FloatingQuickImport.LanguageOrQuestionAsync(draft, store, new CardImportRouter(request), () => Changed(draft, null), lifetime.Token); }
+            try { await FloatingQuickImport.LanguageOrQuestionAsync(draft, store, LanguageGraspMemoEdu.Router(request, dataRoot), () => Changed(draft, null), lifetime.Token); }
             catch (AnkiPendingException) { awaitingAnki = true; }
             await playback;
             lifetime.Token.ThrowIfCancellationRequested();
@@ -419,7 +419,7 @@ internal sealed partial class LanguageDesktopFlow : IDisposable
         {
             draft.ImportError = null;
             using var request = new HttpClient { Timeout = TimeSpan.FromSeconds(180) };
-            await LanguageModeCards.ImportAsync(draft, modeIds, store, new CardImportRouter(request), () => Changed(draft, null));
+            await LanguageModeCards.ImportAsync(draft, modeIds, store, LanguageGraspMemoEdu.Router(request, dataRoot), () => Changed(draft, null));
         }
         catch (Exception ex) { draft.ImportError = ex.Message; }
         finally { form.LanguageImportRunning = false; Changed(draft, form); }

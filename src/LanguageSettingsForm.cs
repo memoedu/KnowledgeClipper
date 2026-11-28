@@ -193,6 +193,25 @@ internal sealed class LanguageSettingsForm : Form
         Add("", resetHotkeys);
         Page("导出对象", "destinations");
         var remNoteEndpoint = TextField(RemNoteConnection.ResolveEndpoint(value.RemNoteSdkEndpoint), "knowledge-clipper.export.sdk-endpoint"); Add("RemNote 插件本机地址", remNoteEndpoint);
+        var studyAccount = new Label { AutoSize = true, Name = "knowledge-clipper.export.graspmemoedu-account" };
+        try { studyAccount.Text = LanguageGraspMemoEdu.Load(dataRoot)?.DisplayName ?? "尚未授权"; }
+        catch (InvalidOperationException ex) { studyAccount.Text = ex.Message; }
+        Add("GraspMemoEdu 账号", studyAccount);
+        var studyConnect = new Button { Text = "打开网页授权…", AutoSize = true, Name = "knowledge-clipper.export.graspmemoedu-connect" };
+        studyConnect.Click += async (_, _) =>
+        {
+            studyConnect.Enabled = false;
+            studyAccount.Text = "正在准备网页授权…";
+            try
+            {
+                var account = await LanguageGraspMemoEdu.ConnectAsync(dataRoot,
+                    code => studyAccount.Text = "请在网页核对配对码 " + code, lifetime.Token);
+                if (!IsDisposed) studyAccount.Text = "已授权：" + account.DisplayName;
+            }
+            catch (Exception ex) { if (!IsDisposed) studyAccount.Text = ex.Message; }
+            finally { if (!IsDisposed) studyConnect.Enabled = true; }
+        };
+        Add("", studyConnect);
         Add("默认规则", new Label { AutoSize = true, ForeColor = Color.DimGray,
             Text = "语言制卡默认导入 Anki，其他模式默认导入 RemNote。每种模式可单独修改。\n设置用于新材料；已确认导入的内容与目标保持固定。" });
         Add("RemNote 目录", new Label { AutoSize = true, ForeColor = Color.DimGray,
@@ -220,7 +239,7 @@ internal sealed class LanguageSettingsForm : Form
         {
             var destination = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList,
                 Name = "knowledge-clipper.export.destination." + definition.Id, AccessibleName = "knowledge-clipper.export.destination." + definition.Id };
-            destination.Items.AddRange(new object[] { ExportDestination.Anki, ExportDestination.RemNote });
+            destination.Items.AddRange(new object[] { ExportDestination.Anki, ExportDestination.RemNote, ExportDestination.GraspMemoEdu });
             destination.SelectedItem = ExportRouting.ForMode(value, definition);
             destinationEdits.Add(definition.Id, destination); Add(definition.Name, destination);
         }

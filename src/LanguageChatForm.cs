@@ -379,8 +379,13 @@ internal sealed class LanguageChatForm : Form
             case "adopt": ChatComposition.Adopt(root, root.Proposals.Single(p => p.Id == Text("proposalId"))); Save(); break;
             case "discard": root.Proposals.Single(p => p.Id == Text("proposalId")).Status = "discarded"; Save(); break;
             case "export":
-                var destination = Text("destination") switch { "RemNote" => ExportDestination.RemNote, "Anki" => ExportDestination.Anki, _ => throw new InvalidDataException("导出对象无效。") };
-                await ChatComposition.ExportAsync(Draft, Card(), store, config, new CardImportRouter(http), destination); Save(); break;
+                var destination = Text("destination") switch
+                {
+                    "RemNote" => ExportDestination.RemNote, "Anki" => ExportDestination.Anki,
+                    "GraspMemoEdu" => ExportDestination.GraspMemoEdu,
+                    _ => throw new InvalidDataException("导出对象无效。")
+                };
+                await ChatComposition.ExportAsync(Draft, Card(), store, config, LanguageGraspMemoEdu.Router(http, dataRoot), destination); Save(); break;
             case "preview":
                 var previewCard = Card(); ChatMarkdown.Render(previewCard.Front, previewCard.Back, root.Assets, previewCard.Annotation, previewCard.FrontAnnotation);
                 cardPreview = new { cardId = previewCard.Id, revision = previewCard.Revision,
