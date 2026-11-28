@@ -281,6 +281,7 @@ public sealed class ClipDraft
     public RemNoteExportPlan? ConfirmedRemNote { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public GraspMemoEduItem[]? ConfirmedStudy { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ConfirmedStudyAccount { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public Dictionary<Guid, string>? ConfirmedStudyDigests { get; set; }
     public RemNoteImportReceipt? RemNoteResult { get; set; }
     public string? RemNoteRevealError { get; set; }
     public ImportState ImportState { get; set; }

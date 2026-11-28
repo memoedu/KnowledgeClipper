@@ -167,15 +167,20 @@ public static class GraspMemoEduExport
             draft.ConfirmedStudyAccount = account.LearnerId;
             draft.ImportError = null;
             var verifyFirst = started || draft.ImportState == ImportState.Failed;
+            var digests = draft.ConfirmedStudyDigests ??= new();
             foreach (var item in items)
             {
-                var body = Serialize(item);
-                var digest = Hash(body);
-                if (verifyFirst)
+                digests.TryGetValue(item.Id, out var sentDigest);
+                if (verifyFirst && sentDigest != null)
                 {
                     using var prior = await RequestAsync(http, HttpMethod.Get, "desktop-receipt?id=" + item.Id, account.Secret, null, ct);
-                    if (await VerifyAsync(prior, item.Id, digest, true, ct)) continue;
+                    if (await VerifyAsync(prior, item.Id, sentDigest, true, ct)) continue;
                 }
+                var body = Serialize(item);
+                var digest = Hash(body);
+                if (sentDigest != null && sentDigest != digest)
+                    throw new InvalidDataException("本机的导出内容与原 GraspMemoEdu 请求不同。");
+                digests[item.Id] = digest;
                 draft.ImportState = ImportState.Writing;
                 store.Save(draft);
                 started = true;
