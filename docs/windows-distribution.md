@@ -22,6 +22,6 @@
 1. 在待发布的已核验提交上，使用 `Prepare Windows release` 工作流构建发行资产，或使用 `build.ps1` 在本地输出一个全新 Windows 构建。构建用 .NET 8.0.424、Node 和 Python。构建输出和数据目录分开。
 2. 使用固定版本的 Velopack CLI `vpk 1.2.161` 运行 `tools/New-WindowsRelease.ps1`，传入三段版本号、包含 `KnowledgeClipper.exe` 的构建目录、全新输出目录和 vpk 路径。脚本会换入公开默认配置，检查启动和更新包完整性。包只使用正式应用 ID `KnowledgeClipper`，并发布到 `win` 通道。
 3. 在隔离环境完成首次安装和从上一版升级，再创建 `windows-v<版本>` 的 GitHub Release，指向已核验的提交。上传 `KnowledgeClipper-win-Setup.exe`、安装包的 `.sha256`、`releases.win.json` 及其引用的 `*-full.nupkg`。当前没有商业代码签名，发布说明须如实注明。网页依赖和公式运行时继续使用各自的标签。
-4. 首次启用 GitHub Pages 时把发布源设为 GitHub Actions。公开 Windows Release 时，`Desktop download page` 会选择最高的已发布桌面版本，更新下载页。若由使用 `GITHUB_TOKEN` 的作业发布，则手动运行该工作流。发布后回读下载按钮、安装包、校验值和更新清单。
+4. 首次启用 GitHub Pages 时把发布源设为 GitHub Actions。公开 Windows Release 时，`Desktop download page` 会从 `main` 部署最高的已发布桌面版本。若由使用 `GITHUB_TOKEN` 的作业发布，则在 `main` 手动运行该工作流。发布后回读下载按钮、安装包、校验值和更新清单。
 
 从源码运行的开发构建继续用现有部署入口。公开升级路径使用 Velopack，以发行清单中的版本为准，校验通过后替换程序目录。

@@ -13,8 +13,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  dispatch:
+    if: github.repository == 'memoedu/KnowledgeClipper' && github.event_name == 'release' && !github.event.release.prerelease && startsWith(github.event.release.tag_name, 'windows-v')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Trigger Pages deployment from the default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run desktop-download-page.yml --repo "$GITHUB_REPOSITORY" --ref main
+
   build:
-    if: github.repository == 'memoedu/KnowledgeClipper' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'windows-v'))
+    if: github.repository == 'memoedu/KnowledgeClipper' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
