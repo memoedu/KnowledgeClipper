@@ -11,6 +11,8 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 from math_runtime import install
 
 STATIC = {'.js', '.mjs', '.json', '.wasm', '.dat', '.css', '.html', '.txt', '.woff', '.woff2', '.ttf'}
+DESKTOP_IMAGE_POLICY = b"img-src 'self' https://clipper-media.local;"
+BROWSER_IMAGE_POLICY = b"img-src 'self' blob:;"
 
 
 def build(browser, chat, output):
@@ -33,6 +35,11 @@ def build(browser, chat, output):
             entries[prefix + name] = file.read_bytes()
     if any('chat/' + name not in entries for name in chat_assets):
         raise ValueError('Incomplete chat distribution graph.')
+    chat_html = entries['chat/index.html']
+    if chat_html.count(DESKTOP_IMAGE_POLICY) != 1:
+        raise ValueError('Unexpected chat image policy.')
+    # The browser host returns object URLs. The desktop host keeps its virtual media origin.
+    entries['chat/index.html'] = chat_html.replace(DESKTOP_IMAGE_POLICY, BROWSER_IMAGE_POLICY)
     for required in ('index.html', 'frame.js', '_framework/blazor.boot.json', 'chat/index.html', 'chat/material.js',
                      'chat/math-reader.mjs', 'chat/THIRD-PARTY-NOTICES.txt'):
         if required not in entries:
