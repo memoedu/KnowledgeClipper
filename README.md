@@ -71,6 +71,8 @@ GraspMemoEdu 复用 `workflow` 中的浮点路由、选区、语言卡、摘录�
 
 网站发布时先构建 `web/chat`，再执行 `dotnet publish web/floating/KnowledgeClipper.Browser.csproj -c Release -o <发布目录>`。用 `python tools/package_floating.py <发布目录>/wwwroot <聊天构建输出> <输出目录>/knowledge-clipper-web.zip` 打包。使用 `dotnet run --project tools/ExportFloatingCatalog -c Release -- modes <输出目录>/clipper_catalog.json` 生成同一提交的设置与模式清单。
 
+网页包的问答附件通过浏览器生成的 `blob:` 地址预览。打包时使用网页宿主的图片策略，桌面构建继续使用 WebView 的虚拟图片地址。
+
 ## 数据与恢复边界
 
 - 用户数据位于 `D:/AppData/KnowledgeClipper`，源码、缓存和产物分别位于 `D:/Projects`、`D:/Caches`、`D:/Artifacts`；误放的测试回执可恢复归档到 `D:/Quarantine`。
