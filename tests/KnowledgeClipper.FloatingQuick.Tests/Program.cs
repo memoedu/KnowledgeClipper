@@ -1,4 +1,7 @@
 using KnowledgeClipper.Workflow;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 
 var root = @"D:\Caches\KnowledgeClipper\floating-quick-tests\" + Guid.NewGuid().ToString("N");
 var store = new DraftStore(root);
@@ -71,6 +74,27 @@ var failed = ExcerptCards.Create(material, new(), excerpts);
 await Reject(() => FloatingQuickImport.ExcerptAsync(failed, excerpts, unknownImporter), "uncertain excerpt must return to its saved normal preview");
 Check(ExcerptCards.Get(failed, excerpts, failed.Cards.Single().Id).ImportState == ImportState.Unknown, "unknown result and identity remain durable");
 
+var studySettings = new LanguageSettings { ModeDestinations = new() { ["excerpt-manual"] = ExportDestination.GraspMemoEdu } };
+var studySession = ExcerptCards.Create(material, studySettings, excerpts);
+var account = new GraspMemoEduAccount("original-account", "Fixture", new string('a', 64));
+var transport = new StudyTransport();
+using var http = new HttpClient(transport);
+var studyRouter = new CardImportRouter(http, http, () => account);
+await Reject(() => FloatingQuickImport.ExcerptAsync(studySession, excerpts, studyRouter), "lost site response preserves a recoverable import");
+var studyId = studySession.Cards.Single().Id;
+var uncertainStudy = ExcerptCards.Get(studySession, excerpts, studyId);
+Check(uncertainStudy.ImportState == ImportState.Unknown && uncertainStudy.ConfirmedStudyAccount == account.LearnerId,
+    "website import persists uncertainty and the original account");
+account = account with { LearnerId = "different-account" };
+await Reject(() => FloatingQuickImport.ExcerptAsync(studySession, excerpts, studyRouter), "a newly bound account cannot receive a confirmed import");
+Check(transport.Posts == 1 && transport.Reads == 0, "account check happens before any network action");
+account = account with { LearnerId = "original-account" };
+await FloatingQuickImport.ExcerptAsync(studySession, excerpts, studyRouter);
+Check(transport.Posts == 1 && transport.Reads == 1 && ExcerptCards.Get(studySession, excerpts, studyId).ImportState == ImportState.Verified,
+    "receipt recovery verifies the original import without re-posting");
+Check(transport.Item.GetProperty("kind").GetString() == "excerpt" && transport.Item.GetProperty("front").GetString() == material.SelectedText
+    && transport.Item.GetProperty("source").GetProperty("title").GetString() == material.SourceTitle, "website payload preserves excerpt and source");
+
 if (args.Length > 0) WorkflowJson.Save(args[0], new { passed = true, checks, fixtureRoot = root });
 Console.WriteLine($"PASS {checks.Count} quick import checks");
 
@@ -86,5 +110,28 @@ sealed class Importer : ICardImporter
         if (draft.ConfirmedNote == null) throw new InvalidOperationException("Importer requires a frozen confirmation.");
         Destinations.Add(ExportRouting.For(draft)); draft.ImportState = Result; store.Save(draft);
         return Task.CompletedTask;
+    }
+}
+
+sealed class StudyTransport : HttpMessageHandler
+{
+    private string? digest;
+    public JsonElement Item { get; private set; }
+    public int Posts { get; private set; }
+    public int Reads { get; private set; }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        if (request.Method == HttpMethod.Post)
+        {
+            Posts++;
+            var body = await request.Content!.ReadAsByteArrayAsync(ct);
+            using var parsed = JsonDocument.Parse(body);
+            Item = parsed.RootElement.Clone();
+            digest = GraspMemoEduExport.Hash(body);
+            throw new HttpRequestException("Fixture lost the response after saving.");
+        }
+        Reads++;
+        return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { id = Item.GetProperty("id").GetGuid(), digest }) };
     }
 }

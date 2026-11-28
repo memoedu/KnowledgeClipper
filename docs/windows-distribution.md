@@ -2,6 +2,10 @@
 
 从 [Windows 发布记录](https://github.com/memoedu/KnowledgeClipper/releases?q=windows-v) 下载 `KnowledgeClipper-win-Setup.exe`。适用于 Windows 10 和 Windows 11 的 x64 系统。安装程序内含 .NET 运行时，缺少 WebView2 时会尝试安装。安装完成后可从「开始」菜单打开「零碎知识剪藏」。
 
+要保存到 GraspMemoEdu，在「剪藏设置 → 导出」点击「打开网页授权」，登录接收账号并核对网页与桌面显示的配对码。问答卡可直接点击「保存到 GraspMemoEdu」。语言卡、摘录、翻译和图片可在「导出」中把对应模式设为 GraspMemoEdu，快捷保存使用同一设置。结果在网站「个人自由学习」查看。
+
+桌面在 Windows 当前用户下加密保存剪藏授权。退出网站授权时所用的登录会话，或从网站「设置 → 零碎知识简藏」解除桌面授权后，可回到桌面重新绑定。已确认导入的草稿保留原账号，连接中断后可从同一草稿核对并继续。
+
 桌面版运行时会检查并下载更新。右键托盘图标，选择「软件更新」，可以检查新版、关闭自动检查，或在操作完成后重启安装。更新包通过完整性校验后才会进入待安装状态。公开版默认把数据保存在 `%LOCALAPPDATA%\MemoEdu\KnowledgeClipperData`，升级只更换程序文件。如需自选数据目录，可在首次启动前将用户环境变量 `KNOWLEDGECLIPPER_DATA` 设为程序安装目录之外的绝对路径。
 
 ## 首次配置

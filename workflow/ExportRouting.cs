@@ -22,10 +22,13 @@ public sealed record RemNoteImportReceipt(string RootRemId, string DocumentRemId
 
 public sealed record CardExportConfirmation(AnkiNoteDraft Note, ExportDestination Destination, RemNoteExportPlan? RemNote)
 {
+    public GraspMemoEduItem[]? Study { get; init; }
+
     public void Apply(ClipDraft draft)
     {
         if (ExportRouting.Frozen(draft)) return;
         draft.ConfirmedNote = Note; draft.ConfirmedDestination = Destination; draft.ConfirmedRemNote = RemNote;
+        draft.ConfirmedStudy = Study;
         draft.ImportState = ImportState.Ready; draft.ImportError = null; draft.Times["confirmed"] = DateTimeOffset.UtcNow;
     }
 }
@@ -37,6 +40,7 @@ public static class ExportRouting
         new("image-original", "原图：正面与反面", true, "", "", "", "excerpt", RequiresContext: false)];
 
     public static bool Frozen(ClipDraft draft) => draft.ConfirmedNote != null || draft.ConfirmedRemNote != null ||
+        draft.ConfirmedStudy != null ||
         draft.NoteId != null || draft.RemNoteResult != null || draft.ImportState is ImportState.Writing or ImportState.Unknown or ImportState.Verified;
 
     public static ExportDestination ForMode(LanguageSettings settings, ModeDefinition definition) =>
@@ -84,7 +88,9 @@ public static class ExportRouting
 
     public static string Describe(ClipDraft draft, bool questionView = false)
     {
-        if (For(draft, questionView) == ExportDestination.Anki) return "Anki · " + DeckRouting.Describe(draft, questionView);
+        var destination = For(draft, questionView);
+        if (destination == ExportDestination.Anki) return "Anki · " + DeckRouting.Describe(draft, questionView);
+        if (destination == ExportDestination.GraspMemoEdu) return "GraspMemoEdu · 个人自由学习";
         var plan = questionView ? null : draft.ConfirmedRemNote;
         return "RemNote · " + string.Join(" / ", new[] { plan?.RootTitle ?? draft.Settings.RemNoteRootTitle }
             .Concat(plan?.DocumentPath ?? NewDocumentPath(draft, questionView)));
@@ -100,6 +106,8 @@ public static class ExportRouting
     {
         if (draft.AwaitingAnki) return "待导入 Anki · 打开后自动完成";
         if (For(draft) == ExportDestination.Anki) return "已导入 Anki：" + draft.CardIds.Length + " 张卡";
+        if (For(draft) == ExportDestination.GraspMemoEdu)
+            return draft.ImportState == ImportState.Verified ? "已保存到 GraspMemoEdu · 个人自由学习" : "GraspMemoEdu 导入待核对";
         if (draft.ImportState != ImportState.Verified) return "RemNote 导入待核对";
         var result = draft.RemNoteResult;
         return result == null ? "RemNote 导入待核对" : "已导入 RemNote：" + result.RemIds.Length + " 条内容" +
@@ -111,14 +119,14 @@ public static class ExportRouting
         draft.ConfirmedNote ?? AnkiNoteDraft.From(draft, allowEmptyBasic: (forced ?? For(draft)) == ExportDestination.RemNote);
 
     public static CardExportConfirmation Prepare(ClipDraft draft, AnkiNoteDraft note, ExportDestination? forced = null,
-        RemNoteCardPlan? composition = null)
+        RemNoteCardPlan? composition = null, GraspMemoEduItem? studyCard = null, ClipDraft? contentDraft = null, string? audio = null)
     {
         if (Frozen(draft))
         {
             if (draft.ConfirmedNote == null) throw new InvalidDataException("已确认卡片快照缺失，不会重新生成或改变导出目标。");
             var existing = For(draft);
             if (forced != null && forced != existing) throw new InvalidDataException("本卡片已有不同的已确认导出目标。");
-            return new(draft.ConfirmedNote, existing, draft.ConfirmedRemNote);
+            return new(draft.ConfirmedNote, existing, draft.ConfirmedRemNote) { Study = draft.ConfirmedStudy };
         }
         var destination = forced ?? For(draft);
         var plan = destination == ExportDestination.RemNote
@@ -132,19 +140,26 @@ public static class ExportRouting
             // Pin the configured type chain; the common directory writer resolves its daily child.
             plan = plan with { RootRemId = target.RootId, DocumentIds = [target.BaseId, target.DocumentId], TargetDocumentId = null };
         }
-        return new(note, destination, plan);
+        return new(note, destination, plan) {
+            Study = destination == ExportDestination.GraspMemoEdu
+                ? studyCard == null ? GraspMemoEduExport.Prepare(contentDraft ?? draft, note, audio) : [studyCard]
+                : null
+        };
     }
 
     public static void Confirm(ClipDraft draft, AnkiNoteDraft note, ExportDestination? forced = null) => Prepare(draft, note, forced).Apply(draft);
 }
 
-public sealed partial class CardImportRouter(HttpClient http) : ICardImporter
+public sealed partial class CardImportRouter(HttpClient http, HttpClient? studyHttp = null,
+    Func<GraspMemoEduAccount?>? studyAccount = null) : ICardImporter
 {
     public ExportDestination? FixedDestination => null;
     private Task ImportCoreAsync(ClipDraft draft, DraftStore store, CancellationToken ct) => ExportRouting.For(draft) switch
     {
         ExportDestination.Anki => new AnkiConnection(http, draft.Settings.AnkiEndpoint).ImportAsync(draft, store, ct),
         ExportDestination.RemNote => new RemNoteConnection(http, draft.Settings.RemNoteSdkEndpoint).ImportAsync(draft, store, ct),
+        ExportDestination.GraspMemoEdu when studyHttp != null =>
+            GraspMemoEduExport.ImportAsync(studyHttp, studyAccount?.Invoke(), draft, store, ct),
         _ => throw new InvalidDataException("导出对象无效。")
     };
 }

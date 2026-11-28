@@ -421,7 +421,8 @@ public static class ChatComposition
                 var note = new AnkiNoteDraft(assignment.Deck, AnkiNoteDraft.BasicModelName,
                     new() { ["ClipId"] = child.Id, ["Front"] = rendered.FrontHtml, ["Back"] = rendered.BackHtml, ["Source"] = "" },
                     ["KnowledgeClipper", "kc_" + child.Id], [0], assignment.CardDecks) { Media = rendered.Media };
-                var confirmation = ExportRouting.Prepare(child, note, destination, rendered.Card);
+                var studyCard = destination == ExportDestination.GraspMemoEdu ? GraspMemoEduExport.Chat(parent, card, session.Assets) : null;
+                var confirmation = ExportRouting.Prepare(child, note, destination, rendered.Card, studyCard);
                 confirmation.Apply(child); store.Save(child);
                 card.ExportDraftId = child.Id; store.Save(parent);
             }

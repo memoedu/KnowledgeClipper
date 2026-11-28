@@ -83,7 +83,8 @@ public static class LanguageModeCards
                     Settings = child.Settings, Configuration = child.Configuration, Input = child.Input,
                     ModeId = child.ModeId, Route = child.Route, Practice = child.Practice, ModeParentId = child.ModeParentId,
                     ParentDraftId = child.ParentDraftId, Content = content, DictionaryDetails = child.DictionaryDetails };
-                plans.Add(new(child, content, ExportRouting.Prepare(child, ExportRouting.BuildNote(candidate, anki.FixedDestination), anki.FixedDestination)));
+                plans.Add(new(child, content, ExportRouting.Prepare(child, ExportRouting.BuildNote(candidate, anki.FixedDestination),
+                    anki.FixedDestination, contentDraft: candidate, audio: parent.AudioPath)));
             }
             // A single confirmation freezes every chosen result and its edits before the first provider call.
             foreach (var plan in plans)

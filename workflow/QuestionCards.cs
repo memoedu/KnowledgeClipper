@@ -80,7 +80,8 @@ public static class QuestionCards
                         Content = new(child.Content?.ModeId ?? child.ModeId ?? parent.ModeId ?? "question", Basic: basic,
                             Answer: child.Content?.Answer ?? parent.Conversation[index].Answer) };
                     plans.Add(new(index, child, candidate.Content, ExportRouting.Prepare(child,
-                        ExportRouting.BuildNote(candidate, anki.FixedDestination), anki.FixedDestination), row.Owners));
+                        ExportRouting.BuildNote(candidate, anki.FixedDestination), anki.FixedDestination,
+                        contentDraft: candidate), row.Owners));
                 }
             }
             if (plans.Select(plan => plan.Child.Id).Distinct(StringComparer.Ordinal).Count() != plans.Count)
