@@ -75,6 +75,7 @@ await Reject(() => FloatingQuickImport.ExcerptAsync(failed, excerpts, unknownImp
 Check(ExcerptCards.Get(failed, excerpts, failed.Cards.Single().Id).ImportState == ImportState.Unknown, "unknown result and identity remain durable");
 
 var studySettings = new LanguageSettings { ModeDestinations = new() { ["excerpt-manual"] = ExportDestination.GraspMemoEdu } };
+Check(GraspMemoEduExport.Site == "https://memoedu.github.io/GraspMemoEdu-Pages/", "desktop authorization opens the deployed GraspMemoEdu Pages site");
 var studySession = ExcerptCards.Create(material, studySettings, excerpts);
 var account = new GraspMemoEduAccount("original-account", "Fixture", new string('a', 64));
 var transport = new StudyTransport();

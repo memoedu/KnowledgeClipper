@@ -15,7 +15,7 @@ public sealed record GraspMemoEduItem(Guid Id, string Kind, string TypeId, strin
 
 public static class GraspMemoEduExport
 {
-    public const string Site = "https://memoedu.github.io/GraspMemoEdu/";
+    public const string Site = "https://memoedu.github.io/GraspMemoEdu-Pages/";
     public const string Api = "https://124.221.144.155/api/clipper/";
     private const int MediaLimit = 32 * 1024 * 1024;
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
