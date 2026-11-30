@@ -36,7 +36,8 @@ public static class OpenAiTransport
     }
 
     public static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpRequestMessage request,
-        Func<string> existingDeepSeekKey, HttpCompletionOption completion, CancellationToken ct)
+        Func<string> existingDeepSeekKey, HttpCompletionOption completion, CancellationToken ct,
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? sendAlternate = null)
     {
         var state = StateFor(client, request);
         if (state == null || request.Content == null)
@@ -46,8 +47,11 @@ public static class OpenAiTransport
         lock (state)
         {
             usingFallback = state.Probing || DateTimeOffset.UtcNow < state.NextProbe;
-            if (usingFallback) fallbackKey = DeepSeekKey(existingDeepSeekKey);
-            if (usingFallback && fallbackKey == null) usingFallback = false;
+            if (usingFallback && sendAlternate == null)
+            {
+                fallbackKey = DeepSeekKey(existingDeepSeekKey);
+                usingFallback = fallbackKey != null;
+            }
             if (!usingFallback && !state.Probing && state.NextProbe != default)
             {
                 state.Probing = true;
@@ -74,8 +78,11 @@ public static class OpenAiTransport
                         return response;
                     if (!IsCreditCode(ErrorCode(fields)))
                         return response;
-                    fallbackKey = DeepSeekKey(existingDeepSeekKey);
-                    if (fallbackKey == null) return response;
+                    if (sendAlternate == null)
+                    {
+                        fallbackKey = DeepSeekKey(existingDeepSeekKey);
+                        if (fallbackKey == null) return response;
+                    }
                 }
                 catch (JsonException) { return response; }
                 catch { response.Dispose(); throw; }
@@ -94,7 +101,7 @@ public static class OpenAiTransport
                 }
             }
         }
-        return await SendAlternateAsync(client, request.Content, fallbackKey!, completion, ct);
+        return await SendAlternateAsync(client, request.Content, fallbackKey, completion, ct, sendAlternate);
     }
 
     internal static bool StreamCreditsExhausted(JsonElement item)
@@ -146,8 +153,9 @@ public static class OpenAiTransport
         return error.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String ? type.GetString() : null;
     }
 
-    private static async Task<HttpResponseMessage> SendAlternateAsync(HttpClient client, HttpContent content, string key,
-        HttpCompletionOption completion, CancellationToken ct)
+    private static async Task<HttpResponseMessage> SendAlternateAsync(HttpClient client, HttpContent content, string? key,
+        HttpCompletionOption completion, CancellationToken ct,
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? sendAlternate = null)
     {
         var payload = JsonNode.Parse(await content.ReadAsStringAsync(ct))!.AsObject();
         var images = payload["input"]?.AsArray().Any(message => message?["content"] is JsonArray parts &&
@@ -157,9 +165,14 @@ public static class OpenAiTransport
         if (high) payload["reasoning"] = new JsonObject { ["effort"] = "high" };
         else payload.Remove("reasoning");
         using var alternate = new HttpRequestMessage(HttpMethod.Post, "https://api.deepseek.com/v1/responses");
-        alternate.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         alternate.Content = JsonContent.Create(payload);
-        var response = await client.SendAsync(alternate, completion, ct);
+        HttpResponseMessage response;
+        if (sendAlternate == null)
+        {
+            alternate.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            response = await client.SendAsync(alternate, completion, ct);
+        }
+        else response = await sendAlternate(alternate, ct);
         response.RequestMessage ??= alternate;
         return response;
     }

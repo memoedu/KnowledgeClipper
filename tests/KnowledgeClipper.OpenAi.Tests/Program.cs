@@ -86,8 +86,77 @@ try
             throw new Exception("Rate limit was incorrectly handled as exhausted credits");
     }
     Console.WriteLine("PASS OpenAI streaming success, interrupted output, stateless history and isolated retained credentials");
+    await CheckDesktopCreditFallback(settings with { Model = "gpt-6-luna", ContentMaxRetries = 0 });
 }
 finally{Environment.SetEnvironmentVariable("OPENAI_API_KEY",previous);}
+
+static async Task CheckDesktopCreditFallback(LanguageSettings settings)
+{
+    const string meaning = """{"meaning_zh":"带路","pronunciation":"/liːd/"}""";
+    HttpResponseMessage Complete() => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(JsonSerializer.Serialize(new
+        {
+            status = "completed",
+            output = new[] { new { type = "message", content = new[] { new { type = "output_text", text = meaning } } } }
+        }))
+    };
+    var material = new CaptureMaterial("lead", "She will lead the team.", "source", 9, "public test", 0, DateTimeOffset.UtcNow);
+    string? originalDigest = null;
+    foreach (var scenario in new[] { "primary", "rate", "quota", "replay", "later-replay" })
+    {
+        Environment.SetEnvironmentVariable("OPENAI_API_KEY", "synthetic-desktop-credit-" + scenario);
+        var primary = new StructuredPrimary(scenario, Complete);
+        using var http = new HttpClient(primary);
+        var module = new ContentModule(http, () => throw new Exception("Remote fallback read the Windows DeepSeek key"));
+        var calls = 0;
+        int? sealedAttempt = scenario switch { "replay" => 0, "later-replay" => 1, _ => null };
+        var route = new DesktopCreditFallback(async (request, digest, attempt, ct) =>
+        {
+            calls++;
+            originalDigest = digest;
+            using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            var body = json.RootElement;
+            if (request.RequestUri?.AbsoluteUri != "https://api.deepseek.com/v1/responses" ||
+                request.Headers.Authorization != null || attempt != 0 || body.GetProperty("model").GetString() != "deepseek-flash" ||
+                body.GetProperty("store").GetBoolean() || body.GetProperty("stream").GetBoolean())
+                throw new Exception("Incorrect non-streaming Mac fallback request");
+            return Complete();
+        }, from => sealedAttempt >= from ? sealedAttempt : null, (digest, attempt, _) =>
+        {
+            calls++;
+            if (digest != originalDigest || attempt != sealedAttempt) throw new Exception("Frozen request identity changed");
+            return Task.FromResult(Complete());
+        });
+        try
+        {
+            var result = await module.LookupMeaningAsync(material,
+                settings with { ContentMaxRetries = sealedAttempt ?? 0 }, "Return the word meaning.", creditFallback: route);
+            if (scenario == "rate" || result.MeaningZh != "带路") throw new Exception("Incorrect desktop meaning response");
+        }
+        catch (InvalidDataException error) when (scenario == "rate" && error.InnerException is HttpRequestException) { }
+        if (calls != (scenario == "quota" || sealedAttempt != null ? 1 : 0) || primary.Calls != (sealedAttempt == null ? 1 : 0))
+            throw new Exception("Unexpected desktop fallback or primary replay");
+    }
+    Console.WriteLine("PASS desktop primary, normal rate limit, Mac credit fallback and sealed attempt replay");
+}
+
+sealed class StructuredPrimary(string scenario, Func<HttpResponseMessage> complete) : HttpMessageHandler
+{
+    public int Calls { get; private set; }
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        Calls++;
+        if (request.RequestUri?.Host != "api.openai.com") throw new Exception("Unexpected Windows provider request");
+        return Task.FromResult(scenario == "primary" ? complete() : new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new
+            {
+                error = new { code = scenario == "rate" ? "rate_limit_exceeded" : "insufficient_quota" }
+            }))
+        });
+    }
+}
 
 sealed class Handler(bool completed):HttpMessageHandler
 {
