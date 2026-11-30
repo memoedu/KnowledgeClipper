@@ -23,9 +23,10 @@ if(args.Contains("--live"))
         {VisualQuestion=true,FrontImage=asset};
     var imageAnswer=await liveModule.AnswerAsync(imageMaterial,null,[],"图片是什么颜色？",config,
         liveSettings with {ImageModel="gpt-6.2-sol"},default);
-    if(!imageAnswer.Answered || !imageAnswer.AnswerText!.Contains("红"))throw new Exception("Live image answer failed");
     Directory.CreateDirectory(args[1]);
     WorkflowJson.Save(Path.Combine(args[1],"live.json"),new {stream=answer,structured=translated,image=imageAnswer,externalWrites=false});
+    if(!imageAnswer.Answered || !imageAnswer.AnswerText!.Contains("红"))
+        throw new Exception("Live image answer failed: "+JsonSerializer.Serialize(imageAnswer));
     Console.WriteLine("PASS live streaming, application-schema translation and image answer through credit recovery");
     return;
 }
