@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using NJsonSchema;
@@ -88,20 +89,23 @@ public sealed partial class ContentModule(HttpClient http, Func<string> key)
     // One retry location for each necessary request; no recursive retry or reflection pipeline.
     private async Task<T> RequestAsync<T>(LanguageSettings settings, string prompt, object input,
         Func<string, Task<T>> validate, CancellationToken cancellationToken, IReadOnlyList<ImageAsset>? images = null,
-        int maxTokens = 2600, bool disableThinking = false, FrozenContentSender? sender = null)
+        int maxTokens = 2600, bool disableThinking = false, FrozenContentSender? sender = null,
+        DesktopCreditFallback? creditFallback = null)
     {
         Exception? last = null;
         string? rejectedContent = null;
         string? validationFeedback = null;
         if (settings.ContentMaxRetries is < 0 or > 5 || settings.ContentTimeoutSeconds is < 1 or > 600)
             throw new InvalidDataException("内容请求的重试次数或超时超出范围。");
-        for (var attempt = 0; attempt <= settings.ContentMaxRetries; attempt++)
+        var openai = OpenAiTransport.Selected(settings);
+        var fallback = openai ? creditFallback : null;
+        for (var attempt = fallback?.NextReservation(0) ?? 0; attempt <= settings.ContentMaxRetries; attempt++)
         {
             try
             {
-                var openai = OpenAiTransport.Selected(settings);
                 using var request = new HttpRequestMessage(HttpMethod.Post, settings.ApiBaseUrl.TrimEnd('/') + (openai ? "/responses" : "/chat/completions"));
-                if (sender == null)
+                var replay = fallback?.NextReservation(attempt) == attempt;
+                if (sender == null && !replay)
                     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", OpenAiTransport.Credential(settings, key));
                 object userContent = JsonSerializer.Serialize(input, WorkflowJson.Options);
                 if (images is { Count: > 0 })
@@ -116,6 +120,8 @@ public sealed partial class ContentModule(HttpClient http, Func<string> key)
                     userContent = parts;
                 }
                 var messages = new List<object> { new { role = "system", content = prompt }, new { role = "user", content = userContent } };
+                var source = fallback == null ? null : Convert.ToHexString(SHA256.HashData(
+                    JsonSerializer.SerializeToUtf8Bytes(new { settings.Model, maxTokens, messages }, WorkflowJson.Options)));
                 if (rejectedContent != null && validationFeedback != null)
                 {
                     // Keep the original material intact and only the latest failed candidate.
@@ -135,9 +141,17 @@ public sealed partial class ContentModule(HttpClient http, Func<string> key)
                     settings.Model is "gpt-6.2-sol" or "gpt-6.1-sol" ? "high" : "low") : payload);
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeout.CancelAfter(TimeSpan.FromSeconds(settings.ContentTimeoutSeconds));
-                using var response = sender == null
-                    ? await OpenAiTransport.SendAsync(http, request, key, HttpCompletionOption.ResponseContentRead, timeout.Token)
-                    : await sender(request, attempt, timeout.Token);
+                Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? alternate = fallback == null
+                    ? null : (message, token) => fallback.Send(message, source!, attempt, token);
+                HttpResponseMessage received;
+                if (replay)
+                    received = await fallback!.Replay(source!, attempt, timeout.Token);
+                else if (sender != null)
+                    received = await sender(request, attempt, timeout.Token);
+                else
+                    received = await OpenAiTransport.SendAsync(http, request, key, HttpCompletionOption.ResponseContentRead,
+                        timeout.Token, alternate);
+                using var response = received;
                 if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
                     throw new UnauthorizedAccessException("内容 API 身份验证失败，请检查安全设置。");
                 if (!response.IsSuccessStatusCode) throw new HttpRequestException("内容 API 请求失败（HTTP " + (int)response.StatusCode + "）。");
@@ -203,7 +217,7 @@ public sealed partial class ContentModule(HttpClient http, Func<string> key)
     }
 
     public async Task<ContentResult> ProcessAsync(CaptureMaterial material, string modeId, ContentConfiguration config, LanguageSettings settings, CancellationToken ct,
-        string? questionText = null, FrozenContentSender? sender = null)
+        string? questionText = null, FrozenContentSender? sender = null, DesktopCreditFallback? creditFallback = null)
     {
         material.Validate();
         var mode = config.Modes.Single(m => m.Definition.Id == modeId);
@@ -237,7 +251,7 @@ public sealed partial class ContentModule(HttpClient http, Func<string> key)
                 fields = ResolveGeneratedTarget(material, fields);
                 ValidateFields(material, fields);
                 return Task.FromResult(new ContentResult(modeId, fields));
-            }, ct, sender: sender);
+            }, ct, sender: sender, creditFallback: creditFallback);
     }
 
     public async Task<QuestionAnswer> AnswerAsync(CaptureMaterial originalMaterial, ContentResult? initialContent,

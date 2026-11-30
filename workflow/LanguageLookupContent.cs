@@ -6,7 +6,7 @@ namespace KnowledgeClipper.Workflow;
 public sealed partial class ContentModule
 {
     public Task<LanguageLookupResult> LookupMeaningAsync(CaptureMaterial material, LanguageSettings settings,
-        string prompt, CancellationToken ct = default)
+        string prompt, CancellationToken ct = default, DesktopCreditFallback? creditFallback = null)
     {
         var context = material.LookupContextText ?? material.ContextText;
         if (string.IsNullOrWhiteSpace(context)) throw new InvalidDataException("未识别到当前句子。");
@@ -28,6 +28,6 @@ public sealed partial class ContentModule
                  !pronunciation.Any(char.IsLetter) || pronunciation.Any(char.IsDigit)))
                 throw new InvalidDataException("英文词块的读音必须是音标。");
             return Task.FromResult(new LanguageLookupResult(meaning, pronunciation, context));
-        }, ct, maxTokens: 240, disableThinking: true);
+        }, ct, maxTokens: 240, disableThinking: true, creditFallback: creditFallback);
     }
 }

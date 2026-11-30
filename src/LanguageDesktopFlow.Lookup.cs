@@ -99,7 +99,8 @@ internal sealed partial class LanguageDesktopFlow
                 var overridePath = Path.Combine(ModeOverrides, "lookup-meaning.md");
                 var prompt = File.ReadAllText(File.Exists(overridePath) ? overridePath : Path.Combine(ModeDefaults, "lookup-meaning.md"));
                 var content = new ContentModule(http, () => ContentCredentials.Resolve(DesktopCredentialSettings.Load(dataRoot).DeepSeekApiKey));
-                draft.Lookup = await content.LookupMeaningAsync(draft.Original, draft.Settings, prompt, lifetime.Token);
+                draft.Lookup = await content.LookupMeaningAsync(draft.Original, draft.Settings, prompt, lifetime.Token,
+                    DesktopContentSsh.ForCreditFallback(dataRoot, draft, lookup: true));
             }
             draft.LookupError = null;
             return draft.Lookup;

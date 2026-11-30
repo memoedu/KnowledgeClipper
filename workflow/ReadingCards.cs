@@ -4,7 +4,7 @@ public static class ReadingCards
 {
     public static async Task Prepare(ClipDraft draft, ClipDraft[] children, DraftStore store, ContentModule content,
         HttpClient http, CancellationToken cancellation, Action changed, Action<ClipDraft>? refresh = null,
-        Func<ClipDraft, FrozenContentSender?>? sender = null)
+        Func<ClipDraft, FrozenContentSender?>? sender = null, Func<ClipDraft, DesktopCreditFallback?>? creditFallback = null)
     {
         var dictionaryTasks = children.Where(child => child.ConfirmedNote == null &&
             (child.DictionaryDetails == null || child.DictionaryDetails.Target != child.Material.SelectedText.Trim() ||
@@ -43,7 +43,7 @@ public static class ReadingCards
                     store.Save(child);
                 }
                 child.Content = await content.ProcessAsync(child.Material, child.ModeId!, child.Configuration, child.Settings, cancellation,
-                    sender: sender?.Invoke(child));
+                    sender: sender?.Invoke(child), creditFallback: creditFallback?.Invoke(child));
                 if (dictionaryTask != null) child.DictionaryDetails = await dictionaryTask;
                 child.EditedFields = null;
                 child.Times["previewReady"] = DateTimeOffset.UtcNow;
