@@ -16,8 +16,8 @@ internal static class PronunciationChecks
         using var speech = new StreamingSpeech(helper, directory);
         var results = new List<object>();
         foreach (var (name, text, model) in new[] {
-            ("english-word", "resilient", "gpt-realtime-2.1-mini"),
-            ("english-sentence", "A patient gardener noticed a resilient plant beside the old stone wall.", "gpt-realtime-2.1-mini"),
+            ("english-word", "resilient", "mimo-v2.5-tts"),
+            ("english-sentence", "A patient gardener noticed a resilient plant beside the old stone wall.", "mimo-v2.5-tts"),
             ("chinese-word", "琢磨", "mimo-v2.5-tts"),
             ("chinese-sentence", "清晨的雨刚停，石板路上泛着微光。她撑开伞，沿着河边慢慢走回家。", "mimo-v2.5-tts") })
         {
@@ -44,7 +44,7 @@ internal static class PronunciationChecks
             Console.WriteLine($"PASS live synthesis and decode: {name} ({model})");
         }
         File.WriteAllText(Path.Combine(directory, "result.json"), JsonSerializer.Serialize(new {
-            passed = true, scope = "Clipper provider receipts and MP3 decode for both configured models.", results
+            passed = true, scope = "Clipper MiMo provider receipts and MP3 decode for English and Mandarin.", results
         }, new JsonSerializerOptions { WriteIndented = true }));
     }
 }

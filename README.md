@@ -32,7 +32,7 @@ RemNote 独立连接支持 IPv4、IPv6 回环安装入口和 Origin:null 沙箱�
 
 ## 使用与设置
 
-API 调用新增 OpenAI Responses 路径，原 DeepSeek 路径保留；按接口域名选择凭据，OpenAI 读取 `OPENAI_ENV_FILE` 或本机外部 `.env.local`，失败不跨供应商回退。文本、图片、流式回复和结构化内容沿用原有工作流与校验，Codex 原生问答不受此配置影响。迁移候选包已完成模型实测和回归；当前运行的旧桌面包及本机默认值尚未切换，部署时须同时更新程序和 API 设置。
+桌面直连 OpenAI Responses 时，收到余额耗尽错误即用 DeepSeek 续跑。图像使用 `deepseek-flash`，高推理纯文字使用 `deepseek-v4-pro`。流式正文、结构化内容和图片沿用原有验证，已有部分回复的请求继续保留原回执。OpenAI 从 `OPENAI_ENV_FILE` 或本机外部 `.env.local` 读取凭据，DeepSeek 优先用剪藏专用凭据。
 
 - 文字浮点“读 / 卡 / 摘 / 问”，图片浮点另有“图”；快捷模式与普通模式共用原稿、导入身份及失败反馈。
 - 复制 PNG/JPEG/GIF/BMP/SVG 图片直链，下载完成后显示同一图片浮点；普通网址不探测，真实剪贴板图片始终优先。SVG 原文件与来源随图片操作保存在本地，进入既有流程的是 PNG；不改写剪贴板。
@@ -65,7 +65,7 @@ GraspMemoEdu 复用 `workflow` 中的浮点路由、选区、语言卡、摘录�
 
 选择一句或一段上下文时，公式按完整的数学内容保留。来源带有公式时，朗读使用同一段文字的数学读法。卡片和摘录保留可编辑的 LaTeX。公式朗读按需加载 KaTeX 和 MathCAT 的中英文规则。桌面用 Node 调用相同模块。
 
-桌面和网站的站点语音均按最终读出的文字分流。中文用 MiMo `mimo-v2.5-tts`，英文用 OpenAI `gpt-realtime-2.1-mini`。桌面音色、历史录音兼容和真实模型验证见[中英文朗读](docs/pronunciation.md)。
+桌面和站点语音使用 MiMo `mimo-v2.5-tts`，朗读指令按最终读出的文字选择语言。桌面音色、历史录音兼容和真实模型验证见[中英文朗读](docs/pronunciation.md)。
 
 桌面构建继续使用 `build.ps1`。它按 `web/math-speech/runtime-lock.json` 校验数学朗读运行文件。离线构建可用 `KC_MATH_MODULE_DIR` 指定已下载的同版本模块。使用锁定的 Rust 和 wasm-bindgen，在已安装 `wasm32-unknown-unknown` 目标的平台可执行 `python tools/math_runtime.py <输出目录> --build <编译缓存目录>` 从源重建。
 

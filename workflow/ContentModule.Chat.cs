@@ -27,37 +27,58 @@ public sealed partial class ContentModule
         request.Content = JsonContent.Create(openai ? OpenAiTransport.Payload(settings.Model, messages, null, false, true, effort ?? "high") : payload);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(settings.ContentTimeoutSeconds));
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-            throw new UnauthorizedAccessException("内容 API 身份验证失败，原输入已保留。");
-        if (!response.IsSuccessStatusCode) throw new InvalidDataException($"内容 API 拒绝请求（HTTP {(int)response.StatusCode}），原输入已保留。");
-        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(timeout.Token));
-        string? line; string? finish = null; var done = false;
-        while ((line = await reader.ReadLineAsync(timeout.Token)) != null)
+        using var response = await OpenAiTransport.SendAsync(http, request, key, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        if (await ReadStreamAsync(response, allowCreditRecovery: openai))
         {
-            if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
-            var data = line[5..].Trim();
-            if (data == "[DONE]") { done = true; break; }
-            using var document = JsonDocument.Parse(data);
-            if (openai)
-            {
-                var type = document.RootElement.GetProperty("type").GetString();
-                if (type == "response.output_text.delta") await append(document.RootElement.GetProperty("delta").GetString()!);
-                if (type is "error" or "response.failed" or "response.incomplete") throw new IOException("OpenAI 流式回复未完成；原文和部分回复已保留。");
-                if (type == "response.completed")
-                {
-                    _ = OpenAiTransport.Text(document.RootElement.GetProperty("response"));
-                    done = true; finish = "stop"; break;
-                }
-                continue;
-            }
-            if (document.RootElement.TryGetProperty("error", out _)) throw new IOException("API 在流式回复中报告失败；原文和部分回复已保留。");
-            if (!document.RootElement.TryGetProperty("choices", out var choices) || choices.GetArrayLength() == 0) continue;
-            var choice = choices[0];
-            if (choice.TryGetProperty("delta", out var delta) && delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String)
-                await append(content.GetString()!);
-            if (choice.TryGetProperty("finish_reason", out var reason) && reason.ValueKind == JsonValueKind.String) finish = reason.GetString();
+            if (openai) OpenAiTransport.ConfirmStreamSuccess(http, request, response);
+            return;
         }
-        if (!done || finish != "stop") throw new IOException("API 回复未完整结束；部分回复保留为未完成，不会自动重发。");
+        using var alternate = await OpenAiTransport.RecoverStreamAsync(http, request, response, key, timeout.Token);
+        if (alternate == null) throw new IOException("内容 API 余额已用完，原输入已保留。");
+        await ReadStreamAsync(alternate, allowCreditRecovery: false);
+
+        async Task<bool> ReadStreamAsync(HttpResponseMessage source, bool allowCreditRecovery)
+        {
+            if (source.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                throw new UnauthorizedAccessException("内容 API 身份验证失败，原输入已保留。");
+            if (!source.IsSuccessStatusCode) throw new InvalidDataException($"内容 API 拒绝请求（HTTP {(int)source.StatusCode}），原输入已保留。");
+            using var reader = new StreamReader(await source.Content.ReadAsStreamAsync(timeout.Token));
+            string? line; string? finish = null; var done = false; var emitted = false;
+            while ((line = await reader.ReadLineAsync(timeout.Token)) != null)
+            {
+                if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
+                var data = line[5..].Trim();
+                if (data == "[DONE]") { done = true; break; }
+                using var document = JsonDocument.Parse(data);
+                if (openai)
+                {
+                    var type = document.RootElement.GetProperty("type").GetString();
+                    if (type == "response.output_text.delta")
+                    {
+                        emitted = true;
+                        await append(document.RootElement.GetProperty("delta").GetString()!);
+                    }
+                    if (type is "error" or "response.failed" or "response.incomplete")
+                    {
+                        if (allowCreditRecovery && !emitted && OpenAiTransport.StreamCreditsExhausted(document.RootElement)) return false;
+                        throw new IOException("内容 API 流式回复未完成；原文和部分回复已保留。");
+                    }
+                    if (type == "response.completed")
+                    {
+                        _ = OpenAiTransport.Text(document.RootElement.GetProperty("response"));
+                        done = true; finish = "stop"; break;
+                    }
+                    continue;
+                }
+                if (document.RootElement.TryGetProperty("error", out _)) throw new IOException("API 在流式回复中报告失败；原文和部分回复已保留。");
+                if (!document.RootElement.TryGetProperty("choices", out var choices) || choices.GetArrayLength() == 0) continue;
+                var choice = choices[0];
+                if (choice.TryGetProperty("delta", out var delta) && delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String)
+                    await append(content.GetString()!);
+                if (choice.TryGetProperty("finish_reason", out var reason) && reason.ValueKind == JsonValueKind.String) finish = reason.GetString();
+            }
+            if (!done || finish != "stop") throw new IOException("API 回复未完整结束；部分回复保留为未完成，不会自动重发。");
+            return true;
+        }
     }
 }
