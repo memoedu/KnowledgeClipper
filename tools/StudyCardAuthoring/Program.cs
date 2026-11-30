@@ -25,6 +25,7 @@ try
         ["read-plan"] => StudyCardAuthoring.ReadPlan(Field("output"), Field("material"), body.GetProperty("imageCount").GetInt32(), subject),
         ["questions"] => StudyCardAuthoring.Questions(Selected(), Field("language")),
         ["read-questions"] => StudyCardAuthoring.ReadQuestions(Field("output"), Selected()),
+        ["repair"] => StudyCardAuthoring.Repair(new(Field("instructions"), Field("input"))),
         _ => throw new InvalidDataException("Unknown command."),
     };
     Console.WriteLine(JsonSerializer.Serialize(result, json));

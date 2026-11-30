@@ -379,8 +379,8 @@ internal sealed class LanguageChatForm : Form
                 await RunStudyAsync(async () => {
                     root.StudyAuthoring = authoring;
                     Save();
-                    var output = await SendStudyAsync("study-plan", request, images);
-                    authoring.Candidates = StudyCardAuthoring.ReadPlan(output, authoring.Material, images.Length).ToArray();
+                    authoring.Candidates = (await GenerateStudyAsync("study-plan", request, images,
+                        output => StudyCardAuthoring.ReadPlan(output, authoring.Material, images.Length))).ToArray();
                     authoring.Select(authoring.Candidates.Where(item => item.Priority == "recommended").Select(item => item.Id));
                     Save();
                 });
@@ -407,8 +407,8 @@ internal sealed class LanguageChatForm : Form
                     if (plan.Questions == null)
                     {
                         var request = StudyCardAuthoring.Questions(selected, "zh");
-                        var output = await SendStudyAsync("study-questions", request, []);
-                        plan.Questions = StudyCardAuthoring.ReadQuestions(output, selected).ToArray();
+                        plan.Questions = (await GenerateStudyAsync("study-questions", request, [],
+                            output => StudyCardAuthoring.ReadQuestions(output, selected))).ToArray();
                     }
                     plan.ImportLearner = account.LearnerId;
                     Save();
@@ -558,6 +558,17 @@ internal sealed class LanguageChatForm : Form
             throw new InvalidOperationException("制卡模型结果未完成，原材料已保留。");
         return string.Join("\n", session.Messages.Where(message => message.Role == "assistant" && message.Status == "completed"
             && message.CreatedAt >= snapshot.CreatedAt).Select(message => message.Text));
+    }
+
+    private async Task<T> GenerateStudyAsync<T>(string action, StudyAuthoringRequest request, ImageAsset[] images, Func<string, T> validate)
+    {
+        var output = await SendStudyAsync(action, request, images);
+        try { return validate(output); }
+        catch (InvalidDataException)
+        {
+            output = await SendStudyAsync(action, StudyCardAuthoring.Repair(request), images);
+            return validate(output);
+        }
     }
     private async Task StopAsync()
     { var running = activeRequest ?? coordinator; if (running.Session.Binding.Provider == "api") requestCancellation?.Cancel(); await running.StopAsync(); }
