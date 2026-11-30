@@ -107,7 +107,7 @@ public sealed class StreamingSpeech(string helperPath, string audioRoot) : IDisp
     public static string SpeechStyle(string text, LanguageSettings settings)
         => SpeechStyleForSpokenText(SpokenText(text, settings));
 
-    internal static string ProviderForSpokenText(string spoken) => ContainsHan(spoken) ? "mimo" : "openai";
+    internal const string SynthesisProvider = "mimo";
 
     private static bool ContainsHan(string text) => text.EnumerateRunes().Any(r => r.Value is >= 0x3400 and <= 0x9FFF or
         >= 0xF900 and <= 0xFAFF or >= 0x20000 and <= 0x2FA1F or >= 0x30000 and <= 0x3347F);
@@ -125,9 +125,13 @@ public sealed class StreamingSpeech(string helperPath, string audioRoot) : IDisp
             "Read verbatim without explanations, extra words or performed emotions and sound effects.";
     }
 
-    // The routing version binds both models and the exact source/settings, including
-    // math source text. Reading history can validate the key without rendering math.
+    // The model and exact source/settings, including math source text, identify
+    // new audio. Historical audio keeps its original routing identity.
     public static string AudioCacheKey(string text, SpeechPurpose purpose, LanguageSettings settings) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("mimo-v2.5-tts_v3\n" +
+            GuidedAudioCacheKey(text, purpose, settings)))).ToLowerInvariant();
+
+    internal static string PreviousAudioCacheKey(string text, SpeechPurpose purpose, LanguageSettings settings) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("mandarin-mimo-v2.5-tts_english-gpt-realtime-2.1-mini_v2\n" +
             GuidedAudioCacheKey(text, purpose, settings)))).ToLowerInvariant();
 
@@ -142,6 +146,7 @@ public sealed class StreamingSpeech(string helperPath, string audioRoot) : IDisp
 
     public static bool MatchesAudioCacheKey(string path, string text, SpeechPurpose purpose, LanguageSettings settings) =>
         Path.GetFileName(path).EndsWith("-" + AudioCacheKey(text, purpose, settings) + ".mp3", StringComparison.OrdinalIgnoreCase) ||
+        Path.GetFileName(path).EndsWith("-" + PreviousAudioCacheKey(text, purpose, settings) + ".mp3", StringComparison.OrdinalIgnoreCase) ||
         Path.GetFileName(path).EndsWith("-" + GuidedAudioCacheKey(text, purpose, settings) + ".mp3", StringComparison.OrdinalIgnoreCase) ||
         Path.GetFileName(path).EndsWith("-" + LegacyAudioCacheKey(text, purpose, settings) + ".mp3", StringComparison.OrdinalIgnoreCase);
 
@@ -178,9 +183,11 @@ public sealed class StreamingSpeech(string helperPath, string audioRoot) : IDisp
             var cached = recording?.Path ?? Path.Combine(audioRoot, draft.Id + "-" + cacheKey + ".mp3");
             if (recording == null && replay && !File.Exists(cached))
             {
+                var previous = Path.Combine(audioRoot, draft.Id + "-" + PreviousAudioCacheKey(text, purpose, synthesisSettings) + ".mp3");
                 var guided = Path.Combine(audioRoot, draft.Id + "-" + GuidedAudioCacheKey(text, purpose, synthesisSettings) + ".mp3");
                 var legacy = Path.Combine(audioRoot, draft.Id + "-" + LegacyAudioCacheKey(text, purpose, synthesisSettings) + ".mp3");
-                if (File.Exists(guided)) cached = guided;
+                if (File.Exists(previous)) cached = previous;
+                else if (File.Exists(guided)) cached = guided;
                 else if (File.Exists(legacy)) cached = legacy;
             }
             // Unique partial paths prevent a cancelled request from deleting the next request's stream.
@@ -214,7 +221,7 @@ public sealed class StreamingSpeech(string helperPath, string audioRoot) : IDisp
                 : SpokenText(text,voiceSettings);
             if (purpose == SpeechPurpose.Selection) draft.RecordedText = text;
             await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new { text = spoken, voice,
-                provider = reuse ? null : ProviderForSpokenText(spoken), style = SpeechStyleForSpokenText(spoken),
+                provider = reuse ? null : SynthesisProvider, style = SpeechStyleForSpokenText(spoken),
                 rate = synthesisSettings.RatePercent, volume = synthesisSettings.VolumePercent, pitch = synthesisSettings.PitchHz, ffplay = settings.FfplayPath,
                 audio = reuse ? cached : audio, replay = reuse, losslessReplay = true,
                 play = replay || settings.SpeechAutoPlay || purpose == SpeechPurpose.Sentence }, WorkflowJson.Options).AsMemory(), token).ConfigureAwait(false);

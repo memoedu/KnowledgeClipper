@@ -17,7 +17,7 @@
 | 划词取上下文、SVG 转换 | 安装 Node.js 并加入 PATH，或在设置中填入 `node.exe` 的完整路径。 |
 | API 问答和制卡 | 在使用的模型供应商处开通 API，设置供应商、模型和凭据。Codex 问答另需已登录的 Codex 运行时或 WakeWire。 |
 | Anki / RemNote 导出 | Anki 需安装并打开 AnkiConnect。RemNote 需安装项目的 [专用 host](../remnote-host/README.md) 和 [插件](../remnote-plugin/README.md)，再绑定自己的目标目录。 |
-| 朗读和部分识图 | 在设置中配置 Python；朗读另需 ffplay 和对应语音服务。MiMo/OpenAI 朗读使用 MimoTTS Python 适配器，MinerU OCR 需自备可调用的 MinerU 脚本和凭据。 |
+| 朗读和部分识图 | 在设置中配置 Python。朗读使用 ffplay 和 MimoTTS Python 适配器。MinerU OCR 使用已配置的脚本和凭据。 |
 
 已有本机构建版的用户应先保留原程序和数据目录。公开安装版启动时使用自己的数据目录，旧数据可在退出旧版后由用户指定原目录接入。需要沿用旧版的外部服务时，在新版本中核对连接和路径。
 

@@ -70,7 +70,7 @@ internal static class LiveSpeechCheck
             Console.WriteLine($"LIVE {name}: synthesis/playback={valid}, observed unmuted stream={outputSeen}, bytes={bytes}");
         }
         void Save() => File.WriteAllText(Path.Combine(root, caseFilter == null ? "report.json" : $"report-{caseFilter}.json"), JsonSerializer.Serialize(new {
-            observedAt = DateTimeOffset.UtcNow, models = new { english = "gpt-realtime-2.1-mini", mandarin = "mimo-v2.5-tts" }, helper,
+            observedAt = DateTimeOffset.UtcNow, models = new { english = "mimo-v2.5-tts", mandarin = "mimo-v2.5-tts" }, helper,
             settings.PythonPath, settings.FfplayPath, english, alternate, chinese,
             evidenceBoundary = "Production StreamingSpeech and WindowsPlaybackMonitor linked into isolated DTO harness. No fixture in live path. Metering proves process output, not physical audibility. Mixed Chinese skipping and perceived voice identity have not been verified by listening.",
             reports, completedChecks = checks.Count, passedChecks = checks.Count(v => v)

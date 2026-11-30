@@ -586,7 +586,12 @@ namespace KnowledgeClipper
                 var url = baseUrl.TrimEnd('/') + (openai ? "/responses" : "/chat/completions");
                 var requestBody = openai ? KnowledgeClipper.Workflow.OpenAiTransport.Payload(model,
                     new object[] { new {role="system",content=system},new {role="user",content=user} },8192,true,false,"low") : (object)body;
-                var response = await client.PostAsync(url, new StringContent(Json.New().Serialize(requestBody), Encoding.UTF8, "application/json"));
+                using var request = new HttpRequestMessage(HttpMethod.Post, url)
+                {
+                    Content = new StringContent(Json.New().Serialize(requestBody), Encoding.UTF8, "application/json")
+                };
+                using var response = await KnowledgeClipper.Workflow.OpenAiTransport.SendAsync(client, request,
+                    () => SecretConfig.Get("DEEPSEEK_KNOWLEDGECLIPPER_API_KEY"), HttpCompletionOption.ResponseContentRead, CancellationToken.None);
                 var raw = await response.Content.ReadAsStringAsync();
                 if (!response.IsSuccessStatusCode) throw new InvalidOperationException("DeepSeek HTTP " + (int)response.StatusCode);
                 var root = Json.Dict(Json.New().DeserializeObject(raw));

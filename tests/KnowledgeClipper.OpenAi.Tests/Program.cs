@@ -8,14 +8,14 @@ if(args.Contains("--live"))
 {
     var liveSettings=new LanguageSettings { ApiBaseUrl="https://api.openai.com/v1",Model="gpt-6.2-sol" };
     using var liveHttp=new HttpClient();
-    var liveModule=new ContentModule(liveHttp,()=>throw new Exception("domestic key must not be used"));
+    var liveModule=new ContentModule(liveHttp,()=>Environment.GetEnvironmentVariable("DEEPSEEK_KNOWLEDGECLIPPER_API_KEY") ?? "");
     var answer="";
     await liveModule.StreamChatAsync("Answer the arithmetic question briefly.",[],"What is 7 times 8?",[],liveSettings,
         text=>{answer+=text;return Task.CompletedTask;},default,"high");
     if(!answer.Contains("56"))throw new Exception("Live streaming arithmetic failed");
     var config=ModeConfigurationLoader.Load(Path.Combine(args[0],"modes"));
     var translated=await liveModule.ProcessAsync(new CaptureMaterial("好好学习", "好好学习", "source",0,"synthetic",0,DateTimeOffset.UtcNow),"translation",config,
-        liveSettings with {Model="gpt-6-luna"},default);
+        liveSettings,default);
     if(string.IsNullOrWhiteSpace(translated.Basic?.Back))throw new Exception("Live structured translation failed");
     var imagePath=Path.Combine(args[1],"public-red-square.png");
     var asset=new ImageAsset(imagePath,ImageAsset.Hash(File.ReadAllBytes(imagePath)),"question",1);
@@ -23,10 +23,11 @@ if(args.Contains("--live"))
         {VisualQuestion=true,FrontImage=asset};
     var imageAnswer=await liveModule.AnswerAsync(imageMaterial,null,[],"图片是什么颜色？",config,
         liveSettings with {ImageModel="gpt-6.2-sol"},default);
-    if(!imageAnswer.Answered || !imageAnswer.AnswerText!.Contains("红"))throw new Exception("Live image answer failed");
     Directory.CreateDirectory(args[1]);
     WorkflowJson.Save(Path.Combine(args[1],"live.json"),new {stream=answer,structured=translated,image=imageAnswer,externalWrites=false});
-    Console.WriteLine("PASS live OpenAI streaming, application-schema translation and image answer; no external note writes");
+    if(!imageAnswer.Answered || !imageAnswer.AnswerText!.Contains("红"))
+        throw new Exception("Live image answer failed: "+JsonSerializer.Serialize(imageAnswer));
+    Console.WriteLine("PASS live streaming, application-schema translation and image answer through credit recovery");
     return;
 }
 try
@@ -47,6 +48,43 @@ try
     if(!rejected)throw new Exception("incomplete JSON response accepted");
     var retained=new LanguageSettings();
     if(OpenAiTransport.Credential(retained,()=>"legacy-synthetic")!="legacy-synthetic")throw new Exception("retained route changed");
+    foreach (var streamError in new[] { false, true })
+    {
+        var quota = new QuotaHandler("credit_balance_exhausted", streamError);
+        using var limited = new HttpClient(quota);
+        Environment.SetEnvironmentVariable("OPENAI_API_KEY", "synthetic-openai-quota-" + streamError);
+        var module = new ContentModule(limited, () => "synthetic-deepseek");
+        for (var i = 0; i < 2; i++)
+        {
+            var output = "";
+            await module.StreamChatAsync("synthetic instructions", [], "public arithmetic", [], settings,
+                value => { output += value; return Task.CompletedTask; }, default, "high");
+            if (output != "fallback answer") throw new Exception("DeepSeek stream was not consumed");
+        }
+        if (quota.Primary != 1 || quota.Secondary != 2) throw new Exception("Repeated calls probed an exhausted account");
+    }
+    var interrupted = new QuotaHandler("credit_balance_exhausted", streamError: true, partial: true);
+    using (var limited = new HttpClient(interrupted))
+    {
+        Environment.SetEnvironmentVariable("OPENAI_API_KEY", "synthetic-openai-partial");
+        var module = new ContentModule(limited, () => throw new Exception("Partial output must not cause a backup request"));
+        var output = "";
+        var interruptedRejected = false;
+        try { await module.StreamChatAsync("synthetic", [], "public input", [], settings, s => { output += s; return Task.CompletedTask; }, default); }
+        catch (IOException) { interruptedRejected = true; }
+        if (!interruptedRejected || output != "partial answer" || interrupted.Secondary != 0) throw new Exception("Partial output was not preserved");
+    }
+    var rateLimit = new QuotaHandler("rate_limit_exceeded");
+    using (var limited = new HttpClient(rateLimit))
+    {
+        Environment.SetEnvironmentVariable("OPENAI_API_KEY", "synthetic-openai-rate");
+        var module = new ContentModule(limited, () => throw new Exception("Ordinary rate limit requested a backup credential"));
+        var rejectedRateLimit = false;
+        try { await module.StreamChatAsync("synthetic", [], "public input", [], settings, _ => Task.CompletedTask, default); }
+        catch (InvalidDataException) { rejectedRateLimit = true; }
+        if (!rejectedRateLimit || rateLimit.Primary != 1 || rateLimit.Secondary != 0)
+            throw new Exception("Rate limit was incorrectly handled as exhausted credits");
+    }
     Console.WriteLine("PASS OpenAI streaming success, interrupted output, stateless history and isolated retained credentials");
 }
 finally{Environment.SetEnvironmentVariable("OPENAI_API_KEY",previous);}
@@ -61,5 +99,42 @@ sealed class Handler(bool completed):HttpMessageHandler
         var stream="data: {\"type\":\"response.output_text.delta\",\"delta\":\"synthetic answer\"}\n\n";
         if(completed)stream+="data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"synthetic answer\"}]}]}}\n\n";
         return new(HttpStatusCode.OK){Content=new StringContent(stream,Encoding.UTF8,"text/event-stream")};
+    }
+}
+
+sealed class QuotaHandler(string code, bool streamError = false, bool partial = false) : HttpMessageHandler
+{
+    public int Primary { get; private set; }
+    public int Secondary { get; private set; }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        if (request.RequestUri?.Host == "api.openai.com")
+        {
+            Primary++;
+            if (streamError)
+            {
+                var prefix = partial ? "data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial answer\"}\n\n" : "";
+                var error = JsonSerializer.Serialize(new { type = "error", error = new { code } });
+                return new(HttpStatusCode.OK) { Content = new StringContent(prefix + "data: " + error + "\n\n", Encoding.UTF8, "text/event-stream") };
+            }
+            return new(HttpStatusCode.TooManyRequests)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { error = new { code } }))
+            };
+        }
+        Secondary++;
+        using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+        if (request.RequestUri?.AbsoluteUri != "https://api.deepseek.com/v1/responses" ||
+            request.Headers.Authorization?.Parameter != "synthetic-deepseek" ||
+            body.RootElement.GetProperty("model").GetString() != "deepseek-v4-pro")
+            throw new Exception("Invalid fallback host, credential or model");
+        const string response = """
+            data: {"type":"response.output_text.delta","delta":"fallback answer"}
+
+            data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"fallback answer"}]}]}}
+
+            """;
+        return new(HttpStatusCode.OK) { Content = new StringContent(response, Encoding.UTF8, "text/event-stream") };
     }
 }
