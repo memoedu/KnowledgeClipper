@@ -15,7 +15,7 @@ public sealed record StudyAuthoringRequest(string Instructions, string Input);
 
 public static class StudyCardAuthoring
 {
-    public const string Revision = "study-authoring-1";
+    public const string Revision = "study-authoring-2";
     public const int MaxCandidates = 20;
 
     private static readonly Dictionary<string, string> SubjectRules = new(StringComparer.Ordinal)
@@ -101,37 +101,48 @@ public static class StudyCardAuthoring
             {{{Common}}}
             输出语言：{{{OutputLanguage(language)}}}。按每个候选自己的学科准则设计可提交题目。
             {{{rules}}}
-            每个 candidateId 对应恰好一个题目。front 为独立可作答的题面，answer 为提交后的充分参考答案，explanation 给关键依据或评分要点。
+            每个输入 key 对应恰好一个题目，逐字返回给定的短编号。front 为独立可作答的题面，answer 为提交后的充分参考答案，explanation 给关键依据或评分要点。
             interaction 使用现有网站协议 version:1。开放复现用 {"version":1,"type":"text","grading":"semantic"}。精确问答用 text、grading:"exact" 及 answers。填空用 fill_blank、grading:"exact" 或 "semantic"，blanks 含 id 与 answers，并在 front 为每空写一个数学定界符外的 {{blank:id}}。单选用 choice、options 含 id 与 text、correct_id；多选再用 multiple:true 与 correct_ids。判断用 true_false、statements 含 id、text、correct。题目不要提供正确选项或多空答案。编程题用 text/semantic，注明语言、约束、输入输出及例子，另给可检查的参考实现和关键边界。
             codeLanguage 为 java 时另返回 javaCheck，其中 reference 是不带 Markdown 围栏、读取标准输入的完整 Java Main 类，cases 是 3 至 8 组 {"input":"标准输入","output":"预期标准输出"}。覆盖普通、关键边界及常见错误，至少两种不同结果。没有要求写 Java 的题目不要输出 javaCheck。
-            只返回 JSON 对象 {"questions":[{"candidateId":"原样复制 ID","front":"题面","answer":"答案","explanation":"依据","interaction":{"version":1,"type":"text","grading":"semantic"}}]}。
+            只返回 JSON 对象 {"questions":[{"key":"a1","front":"题面","answer":"答案","explanation":"依据","interaction":{"version":1,"type":"text","grading":"semantic"}}]}。
             """;
-        return new(instructions, JsonSerializer.Serialize(new { candidates = selected }, Json));
+        var candidates = selected.Select((point, index) => new { key = WireKey(index), point.Subject,
+            point.Group, point.GroupSummary, point.Title, point.Knowledge, point.Reason, point.Evidence, point.Kind, point.CodeLanguage });
+        return new(instructions, JsonSerializer.Serialize(new { candidates }, Json));
     }
+
+    public static StudyAuthoringRequest Repair(StudyAuthoringRequest request) => request with {
+        Instructions = request.Instructions + "\n\n上次结果未通过校验。只返回指定 JSON。如果输入带有短编号，保留每个给定编号。逐项检查适用的必填字段、选项与答案键、填空标记或来源原话，删除未定义字段后重新独立作答。",
+    };
 
     public static IReadOnlyList<StudyQuestion> ReadQuestions(string output, IReadOnlyList<StudyCandidate> selected)
     {
-        var questions = Decode<QuestionBatch>(output).Questions;
-        Require(questions != null && questions.Length == selected.Count, "出题结果与所选范围不匹配。");
-        var subjects = selected.ToDictionary(candidate => candidate.Id);
-        var ids = subjects.Keys.ToHashSet();
-        foreach (var question in questions!)
+        var candidates = Decode<QuestionBatch>(output).Questions;
+        Require(candidates != null && candidates.Length == selected.Count, "出题结果与所选范围不匹配。");
+        var selectedByKey = selected.Select((candidate, index) => (Key: WireKey(index), Candidate: candidate))
+            .ToDictionary(item => item.Key, item => item.Candidate, StringComparer.Ordinal);
+        var questions = new List<StudyQuestion>();
+        foreach (var question in candidates!)
         {
-            Require(question != null && ids.Remove(question.CandidateId) && Visible(question.Front, 16000)
+            if (question?.Key == null || !selectedByKey.Remove(question.Key, out var candidate))
+                throw new InvalidDataException("出题编号与所选目标不匹配。");
+            Require(Visible(question.Front, 16000)
                 && Visible(question.Answer, 16000) && Visible(question.Explanation, 16000)
                 && !string.Equals(question.Front.Trim(), question.Answer.Trim(), StringComparison.OrdinalIgnoreCase)
                 && KnownInteraction(question.Interaction), "题目缺少有效题面、答案或交互协议。");
-            if (question!.JavaCheck is { } check)
-                Require(subjects[question.CandidateId].CodeLanguage == "java" && Visible(check.Reference, 16000)
+            if (question.JavaCheck is { } check)
+                Require(candidate.CodeLanguage == "java" && Visible(check.Reference, 16000)
                     && check.Cases != null && check.Cases.Length is >= 3 and <= 8
                     && check.Cases.All(test => test?.Input is { Length: <= 8192 } && test.Output is { Length: <= 8192 })
                     && check.Cases.Select(test => test.Output.Trim()).Distinct(StringComparer.Ordinal).Count() >= 2,
                     "Java 测试缺少有效边界或参考实现。");
+            questions.Add(new(candidate.Id, question.Front, question.Answer, question.Explanation, question.Interaction, question.JavaCheck));
         }
-        Require(ids.Count == 0, "出题结果漏掉了所选目标。");
-        CheckDistinct(questions!.Select(question => question.Front), "出题结果含重复题面。");
-        return questions!;
+        CheckDistinct(questions.Select(question => question.Front), "出题结果含重复题面。");
+        return questions;
     }
+
+    private static string WireKey(int index) => "a" + (index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     private static bool KnownInteraction(JsonElement interaction) => interaction.ValueKind == JsonValueKind.Object
         && interaction.TryGetProperty("version", out var version) && version.ValueKind == JsonValueKind.Number
@@ -183,5 +194,8 @@ public static class StudyCardAuthoring
     private sealed record Candidate(string Subject, string Group, string GroupSummary, string Title,
         string Knowledge, string Reason, string Evidence, string Priority, string Kind, string? CodeLanguage);
 
-    private sealed record QuestionBatch(StudyQuestion[] Questions);
+    private sealed record WireQuestion(string Key, string Front, string Answer, string Explanation,
+        JsonElement Interaction, StudyJavaCheck? JavaCheck);
+
+    private sealed record QuestionBatch(WireQuestion[] Questions);
 }
