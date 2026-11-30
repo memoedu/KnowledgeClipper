@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -19,6 +20,26 @@ internal static class LanguageGraspMemoEdu
     private static string CredentialPath(string root) => Path.Combine(root, "graspmemoedu-export.dpapi");
 
     internal static CardImportRouter Router(HttpClient other, string root) => new(other, Http, () => Load(root));
+
+    internal static async Task<string> ImportStudyAsync(StudyAuthoringDraft draft, GraspMemoEduAccount account, CancellationToken ct)
+    {
+        if (draft.ImportLearner != account.LearnerId || draft.Questions == null)
+            throw new InvalidOperationException("接收账号已变化，原练习草稿保留在本机。");
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new {
+            candidates = draft.SelectedCandidates(), questions = draft.Questions,
+            language = "zh", question = draft.SourceText, title = draft.SourceTitle, route = "",
+        }, WorkflowJson.Options);
+        using var response = await GraspMemoEduExport.RequestAsync(Http, HttpMethod.Post, "desktop-import-study", account.Secret, bytes, ct);
+        if (!response.IsSuccessStatusCode)
+            throw new InvalidOperationException("网站未确认导入（HTTP " + (int)response.StatusCode + "），原练习草稿已保留。");
+        using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
+        var result = document.RootElement;
+        var digest = GraspMemoEduExport.Hash(bytes);
+        var ids = result.GetProperty("saved").EnumerateArray().Select(item => item.GetProperty("point_id").GetGuid()).ToArray();
+        if (result.GetProperty("digest").GetString() != digest || ids.Length != draft.Selected.Length || !ids.ToHashSet().SetEquals(draft.Selected))
+            throw new InvalidDataException("网站回执与本批候选不一致，原练习草稿已保留。");
+        return digest;
+    }
 
     internal static GraspMemoEduAccount Load(string root)
     {

@@ -1,0 +1,37 @@
+using System.Text;
+using System.Text.Json;
+using KnowledgeClipper.Workflow;
+
+var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
+if (args is ["revision"])
+{
+    Console.WriteLine(StudyCardAuthoring.Revision);
+    return 0;
+}
+
+try
+{
+    using var request = JsonDocument.Parse(await Console.In.ReadToEndAsync());
+    var body = request.RootElement;
+    string Field(string name) => body.GetProperty(name).GetString() ?? throw new InvalidDataException("Empty required field.");
+    var subject = body.TryGetProperty("subject", out var givenSubject) ? givenSubject.GetString() : null;
+    StudyCandidate[] Selected() => body.GetProperty("candidates").Deserialize<StudyCandidate[]>(json)
+        ?? throw new InvalidDataException("Missing selected candidates.");
+
+    object result = args switch
+    {
+        ["plan"] => StudyCardAuthoring.Plan(Field("material"), subject, Field("language")),
+        ["read-plan"] => StudyCardAuthoring.ReadPlan(Field("output"), Field("material"), body.GetProperty("imageCount").GetInt32(), subject),
+        ["questions"] => StudyCardAuthoring.Questions(Selected(), Field("language")),
+        ["read-questions"] => StudyCardAuthoring.ReadQuestions(Field("output"), Selected()),
+        _ => throw new InvalidDataException("Unknown command."),
+    };
+    Console.WriteLine(JsonSerializer.Serialize(result, json));
+    return 0;
+}
+catch (Exception error) when (error is JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException)
+{
+    Console.Error.WriteLine("Invalid study-card authoring request or result.");
+    return 1;
+}

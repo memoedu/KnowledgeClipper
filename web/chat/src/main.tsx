@@ -20,11 +20,12 @@ type Card = {id:string;typeId:string;front:string;back:string;annotation?:string
 type Proposal = {id:string;action:string;targetSide?:'front'|'back';status:string;rawOutput:string;error?:string;cards:Card[]};
 type Model = {id:string;name:string;efforts:string[];inputModalities:string[];defaultEffort?:string};
 type Auxiliary = {provider:string;model:string;effort?:string;models:Model[];loading:boolean;busy:boolean;error?:string;needsReconciliation:boolean};
+type StudyPlan = {cardId:string;candidates?:{id:string;knowledge:string;reason:string;kind:'card'|'practice'}[];selected:string[];ready:boolean;imported:boolean};
 type State = {draftId:string;study?:boolean;conversationId?:string;canUndoClose?:boolean;tabs?:{id:string;title:string;busy:boolean;forking?:boolean;needsReconciliation:boolean}[];
   sourceMessages?:{id:string;title:string;conversation:string}[];busy:boolean;error?:string;status:string;provider:string;model:string;effort?:string;typeId:string;input:string;
   includeExamples:boolean;useQuestionTypeDefaults?:boolean;messages:Message[];total:number;hasSent?:boolean;models:Model[];types:{id:string;label:string;modelHint?:string}[];
   attachments:{sha256:string}[];cards:Card[];proposals:Proposal[];exportStatus:Record<string,string>;needsReconciliation:boolean;
-  conversationBusy?:boolean;auxiliary?:Auxiliary;cardPreview?:{cardId:string;revision:number;front:string;back:string}};
+  conversationBusy?:boolean;auxiliary?:Auxiliary;studyAuthoring?:StudyPlan;cardPreview?:{cardId:string;revision:number;front:string;back:string}};
 const reportUiError = (error:unknown) => send('uiError',{message:error instanceof Error?error.message:String(error),stack:error instanceof Error?error.stack:''});
 window.addEventListener('error',event=>reportUiError(event.error??event.message));
 window.addEventListener('unhandledrejection',event=>reportUiError(event.reason));
@@ -95,6 +96,7 @@ function CardEditor({card,state,onIntegrate}:{card:Card;state:State;onIntegrate:
   const editFace=(side:'front'|'back',text:string)=>{if(side==='front')setFront(text);else setBack(text);send('editCard',{cardId:card.id,[side]:text});};
   const frozen=!!card.exportDraftId;
   const auxiliary=state.auxiliary;
+  const studyPlan=state.studyAuthoring?.cardId===card.id ? state.studyAuthoring : undefined;
   const auxiliaryModel=auxiliary?.models.find(m=>m.id===auxiliary.model);
   const auxiliaryUnavailable=state.busy||frozen||!auxiliaryModel||!!auxiliary?.loading||!!auxiliary?.needsReconciliation&&auxiliary.provider!=='api';
   const sources=(side:'front'|'back')=><ol className="sources">{(side==='front'?card.frontSources:card.backSources).map((id,i,all)=><li key={id}>
@@ -135,7 +137,19 @@ function CardEditor({card,state,onIntegrate}:{card:Card;state:State;onIntegrate:
     <SupplementalRequirements text={requirement} onTextChange={setRequirement} selected={requirementSelection} onSelectionChange={setRequirementSelection} disabled={state.busy}/>
     <div className="auxiliary-panel">
       <div className="tools auxiliary-actions"><ActionButton disabled={auxiliaryUnavailable} aria-busy={auxiliary?.busy&&state.proposals.some(p=>p.action==='integrate'&&p.status==='pending')||false}
-        onClick={()=>{onIntegrate();send('compose',{cardId:card.id,action:'integrate',requirements});}}>整合对话</ActionButton></div>
+        onClick={()=>{onIntegrate();send('compose',{cardId:card.id,action:'integrate',requirements});}}>整合对话</ActionButton>
+        {!state.study&&<ActionButton disabled={auxiliaryUnavailable||!!(state.studyAuthoring?.ready&&!state.studyAuthoring.imported)}
+          onClick={()=>send('studyPlan',{cardId:card.id,requirements})}>提取记忆点制卡</ActionButton>}</div>
+      {!state.study&&studyPlan?.candidates&&<div className="tools">
+        {studyPlan.candidates.length===0?<p role="status">这批材料没有可制卡的记忆点。</p>:<>
+          <ul>{studyPlan.candidates.map(point=><li key={point.id}><label>
+            <input type="checkbox" checked={studyPlan.selected.includes(point.id)} disabled={state.busy||studyPlan.ready}
+              onChange={event=>send('studySelect',{cardId:card.id,id:point.id,selected:event.target.checked})}/>
+            {point.kind==='practice'?'练习 · ':''}{point.knowledge}</label><p className="notice">{point.reason}</p></li>)}</ul>
+          <ActionButton disabled={state.busy||!studyPlan.selected.length||studyPlan.imported||!studyPlan.ready&&auxiliaryUnavailable}
+            onClick={()=>send('studyImport',{cardId:card.id})}>{studyPlan.imported?'已导入网站':studyPlan.ready?'重试导入网站':'生成并导入网站'}</ActionButton>
+        </>}
+      </div>}
       <div className="auxiliary-settings" aria-label="辅助操作设置" aria-busy={auxiliary?.loading||auxiliary?.busy||false}
         data-state={auxiliary?.error?'error':auxiliary?.loading?'loading':auxiliaryModel?'success':'default'}>
         <label>服务<select aria-label="辅助服务" value={auxiliary?.provider||'api'} disabled={state.busy} onChange={e=>send('auxiliarySettings',{provider:e.target.value})}>

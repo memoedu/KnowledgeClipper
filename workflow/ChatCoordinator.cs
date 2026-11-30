@@ -1,4 +1,6 @@
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace KnowledgeClipper.Workflow;
@@ -61,7 +63,7 @@ public sealed class ChatCoordinator(ClipDraft draft, DraftStore store, ChatConfi
     }
 
     public async Task SendAsync(ChatModel[] models, string? action = null, string? actionInput = null, ImageAsset[]? actionImages = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default, StudyAuthoringRequest? study = null)
     {
         if (!await Session.Gate.WaitAsync(0, ct)) throw new InvalidOperationException("请等待当前回合完成或停止。");
         PromptSnapshot? attempt = null;
@@ -69,14 +71,19 @@ public sealed class ChatCoordinator(ClipDraft draft, DraftStore store, ChatConfi
         {
             if (Session.Fork is { Stage: not "verified" }) throw new InvalidOperationException("分叉尚未核对完成，保留原身份，不会发送或另建替代对话。");
             if (Session.Binding.NeedsReconciliation) throw new InvalidOperationException("上次结果待核对，请先核对原回合，不会重发。");
-            var input = actionInput ?? Session.Input;
+            var input = study?.Input ?? actionInput ?? Session.Input;
             var images = actionImages ?? Session.Attachments.ToArray();
             if (string.IsNullOrWhiteSpace(input) && images.Length == 0) throw new InvalidDataException("请输入文字或添加图片。");
             var model = models.SingleOrDefault(m => m.Id == Session.Model) ?? throw new InvalidDataException("请选择当前服务返回的有效模型。");
             if (images.Length > 0 && !model.InputModalities.Contains("image")) throw new InvalidDataException("当前模型不支持图片，输入已保留。");
             if (Session.Effort != null && !model.Efforts.Contains(Session.Effort)) throw new InvalidDataException("当前推理选项不受支持。");
             foreach (var asset in images) asset.ReadVerified();
-            var snapshot = configuration.Freeze(Session, input, images, action);
+            var snapshot = study == null ? configuration.Freeze(Session, input, images, action) : new PromptSnapshot {
+                Provider = Session.Binding.Provider, Model = Session.Model, Effort = Session.Effort, TypeId = Session.TypeId,
+                Action = action, Revision = Session.Revision, Input = input, Images = images,
+                Files = [new(StudyCardAuthoring.Revision, StudyCardAuthoring.Revision, study.Instructions,
+                    Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(study.Instructions))).ToLowerInvariant())],
+            };
             if (action == null && draft.Input.Source == "selection-dot" && draft.Settings.ContextEnabled && draft.Material.ContextText is { } passage)
                 snapshot.ContextMaterial = "来源原文（引用材料）\n" + passage + "\n\n本次输入\n";
             if (Session.Binding.Provider == "codex" && Session.Binding.ThreadId == null && Session.Messages.Count > 0)

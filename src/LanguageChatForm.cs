@@ -370,6 +370,53 @@ internal sealed class LanguageChatForm : Form
                 catch (Exception ex) { auxiliaryError = ex is OperationCanceledException ? root.Auxiliary.Current.Binding.Error ?? "已停止处理，原输入已保留。" : ex.Message; throw; }
                 break;
             }
+            case "studyPlan":
+            {
+                var (authoring, images) = StudyAuthoringDraft.Capture(root, Card(), Draft.Original, Text("requirements"));
+                var request = StudyCardAuthoring.Plan(authoring.Material, null, "zh", authoring.Focus);
+                if (root.StudyAuthoring is { Questions: not null, ImportDigest: null })
+                    throw new InvalidOperationException("请先重试本批导入。");
+                await RunStudyAsync(async () => {
+                    root.StudyAuthoring = authoring;
+                    Save();
+                    var output = await SendStudyAsync("study-plan", request, images);
+                    authoring.Candidates = StudyCardAuthoring.ReadPlan(output, authoring.Material, images.Length).ToArray();
+                    authoring.Select(authoring.Candidates.Where(item => item.Priority == "recommended").Select(item => item.Id));
+                    Save();
+                });
+                break;
+            }
+            case "studySelect":
+            {
+                if (Busy || root.StudyAuthoring is not { } plan || plan.CardId != Card().Id)
+                    throw new InvalidOperationException("当前记忆点选择已改变。");
+                var id = e.GetProperty("id").GetGuid();
+                plan.Select(e.GetProperty("selected").GetBoolean() ? plan.Selected.Append(id) : plan.Selected.Where(item => item != id));
+                Save();
+                break;
+            }
+            case "studyImport":
+            {
+                if (root.StudyAuthoring is not { } plan || plan.CardId != Card().Id || plan.ImportDigest != null)
+                    throw new InvalidOperationException("当前制卡结果已改变或已导入。");
+                var account = LanguageGraspMemoEdu.Load(dataRoot) ?? throw new InvalidOperationException("请先在剪藏设置授权网站接收账号。");
+                if (plan.ImportLearner != null && plan.ImportLearner != account.LearnerId)
+                    throw new InvalidOperationException("接收账号已变化，原练习草稿已保留。");
+                var selected = plan.SelectedCandidates();
+                await RunStudyAsync(async () => {
+                    if (plan.Questions == null)
+                    {
+                        var request = StudyCardAuthoring.Questions(selected, "zh");
+                        var output = await SendStudyAsync("study-questions", request, []);
+                        plan.Questions = StudyCardAuthoring.ReadQuestions(output, selected).ToArray();
+                    }
+                    plan.ImportLearner = account.LearnerId;
+                    Save();
+                    plan.ImportDigest = await LanguageGraspMemoEdu.ImportStudyAsync(plan, account, requestCancellation.Token);
+                    Save();
+                }, needsModel: plan.Questions == null);
+                break;
+            }
             case "editProposal":
                 var candidate = root.Proposals.Single(p => p.Id == Text("proposalId"));
                 if (candidate.Status != "preview") throw new InvalidOperationException("候选已处理。");
@@ -488,6 +535,29 @@ internal sealed class LanguageChatForm : Form
         try { await run(); }
         catch (Exception ex) { ex.Data["KnowledgeClipper.ChatSession"] = activeRequest.Session; throw; }
         finally { requestCancellation.Dispose(); requestCancellation = null; activeRequest = null; Publish(); if (closeRequested) Close(); }
+    }
+
+    private async Task RunStudyAsync(Func<Task> run, bool needsModel = true)
+    {
+        if (Busy || needsModel && auxiliaryModelsLoading)
+            throw new InvalidOperationException("请等待当前请求或模型加载完成。");
+        if (needsModel && Draft.Chat.Auxiliary.PrepareExplicitRequest()) BindAuxiliary();
+        auxiliaryError = null;
+        try { await RunAsync(run, true); }
+        catch (Exception error) { auxiliaryError = error.Message; throw; }
+        finally { Publish(); }
+    }
+
+    private async Task<string> SendStudyAsync(string action, StudyAuthoringRequest request, ImageAsset[] images)
+    {
+        var coordinator = auxiliaryCoordinator;
+        await coordinator.SendAsync(auxiliaryModels, action, actionImages: images, ct: requestCancellation.Token, study: request);
+        var session = coordinator.Session;
+        var snapshot = session.Prompts.Last();
+        if (session.Binding.Stage != "completed" || snapshot.Action != action || snapshot.Input != request.Input)
+            throw new InvalidOperationException("制卡模型结果未完成，原材料已保留。");
+        return string.Join("\n", session.Messages.Where(message => message.Role == "assistant" && message.Status == "completed"
+            && message.CreatedAt >= snapshot.CreatedAt).Select(message => message.Text));
     }
     private async Task StopAsync()
     { var running = activeRequest ?? coordinator; if (running.Session.Binding.Provider == "api") requestCancellation?.Cancel(); await running.StopAsync(); }
