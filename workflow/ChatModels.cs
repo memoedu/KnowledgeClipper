@@ -116,6 +116,7 @@ public sealed class ChatSession
     public List<PromptSnapshot> Prompts { get; set; } = [];
     public List<CardComposition> Compositions { get; set; } = [];
     public List<ComposeProposal> Proposals { get; set; } = [];
+    public StudyAuthoringDraft? StudyAuthoring { get; set; }
     public ChatAuxiliaryState? Auxiliary { get; set; }
     public int Revision { get; set; }
     public string ActiveConversationId { get; set; } = "main";

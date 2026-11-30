@@ -35,6 +35,10 @@ public static class ChatView
                 c.Annotation, c.AnnotationEnabled, c.FrontAnnotation, c.FrontAnnotationEnabled, c.Revision, c.ManuallyEdited, c.SourcesChanged,
                 c.ExportDraftId, canUndo = c.ExportDraftId == null && c.UndoHistory.Count > 0, canRedo = c.ExportDraftId == null && c.RedoHistory.Count > 0 }),
             proposals = root.Proposals, exportStatus, cardPreview, auxiliary,
+            studyAuthoring = root.StudyAuthoring is { } authoring ? new {
+                authoring.CardId, authoring.Candidates, authoring.Selected,
+                ready = authoring.Questions != null, imported = authoring.ImportDigest != null,
+            } : null,
             needsReconciliation = chat.Binding.NeedsReconciliation || chat.Fork is { Stage: not "verified" }
         };
     }
