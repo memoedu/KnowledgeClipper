@@ -5,18 +5,35 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
+import socket
+import subprocess
 import sys
 import tempfile
 import urllib.error
 import urllib.request
+from uuid import uuid4
 
 
 LIMIT = 4 * 1024 * 1024
 PROVIDERS = {
     "openai-responses": ("https://api.openai.com/v1/responses", "OPENAI_KNOWLEDGECLIPPER_API_KEY"),
     "deepseek-chat": ("https://api.deepseek.com/chat/completions", "DEEPSEEK_KNOWLEDGECLIPPER_API_KEY"),
+    "deepseek-responses": ("https://api.deepseek.com/v1/responses", "DEEPSEEK_KNOWLEDGECLIPPER_API_KEY"),
 }
+LOGIN_KEYCHAIN = {
+    "OPENAI_KNOWLEDGECLIPPER_API_KEY": "org.memoedu.knowledgeclipper.content.openai",
+    "DEEPSEEK_KNOWLEDGECLIPPER_API_KEY": "org.memoedu.knowledgeclipper.content.deepseek",
+}
+KEYCHAIN_ACCOUNT = "knowledgeclipper-desktop-content"
+KEYCHAIN_READER = """import socket, subprocess, sys
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+    connection.connect(sys.argv[1])
+    value = subprocess.run(sys.argv[2:], stdin=subprocess.DEVNULL, capture_output=True, timeout=6)
+    if value.returncode == 0:
+        connection.sendall(value.stdout)
+"""
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -68,6 +85,49 @@ def receipt(identity, status, body):
     }, separators=(",", ":")).encode("ascii")
 
 
+def read_in_login_domain(command):
+    """Read the signed Security client in the Aqua session when SSH cannot access the login Keychain."""
+    domain = f"gui/{os.getuid()}"
+    label = "org.memoedu.knowledgeclipper.keychain-read." + uuid4().hex
+    launchctl = "/bin/launchctl"
+    with tempfile.TemporaryDirectory(prefix="kc-keychain-", dir="/tmp") as directory:
+        address = str(Path(directory) / "socket")
+        agent = Path(directory) / "reader.plist"
+        agent.write_bytes(plistlib.dumps({
+            "Label": label, "RunAtLoad": True, "LimitLoadToSessionType": "Aqua",
+            "ProgramArguments": [sys.executable, "-I", "-B", "-c", KEYCHAIN_READER, address, *command],
+        }))
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+            server.bind(address)
+            server.listen(1)
+            server.settimeout(8)
+            if subprocess.run([launchctl, "bootstrap", domain, str(agent)], capture_output=True, timeout=8).returncode:
+                return b""
+            try:
+                connection, _ = server.accept()
+                with connection, connection.makefile("rb") as response:
+                    connection.settimeout(8)
+                    return response.read(512)
+            finally:
+                subprocess.run([launchctl, "bootout", f"{domain}/{label}"], capture_output=True, timeout=6)
+
+
+def resolve_credential(name, environ, config):
+    key = environ.get(name)
+    if key or sys.platform != "darwin" or config.get("useLoginKeychain") is not True:
+        return key
+    keychain = Path.home() / "Library/Keychains/login.keychain-db"
+    command = ["/usr/bin/security", "find-generic-password", "-s", LOGIN_KEYCHAIN[name],
+               "-a", KEYCHAIN_ACCOUNT, "-w", str(keychain)]
+    try:
+        result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=6)
+        if result.returncode == 36:
+            return read_in_login_domain(command).decode("utf-8").rstrip("\r\n")
+        return result.stdout.decode("utf-8").rstrip("\r\n") if result.returncode == 0 else None
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+        return None
+
+
 def serve(config_path, source, output, provider=send_provider, environ=os.environ):
     wire = json.loads(source.read(2 * LIMIT + 4096))
     envelope = base64.b64decode(wire["envelope"], validate=True)
@@ -84,7 +144,7 @@ def serve(config_path, source, output, provider=send_provider, environ=os.enviro
             type(request["attempt"]) is not int or request["attempt"] < 0 or
             not isinstance(payload["model"], str) or not payload["model"] or
             payload.get("stream", False) is not False or
-            (endpoint == "openai-responses" and payload.get("store") is not False)):
+            (endpoint in {"openai-responses", "deepseek-responses"} and payload.get("store") is not False)):
         raise ValueError("Invalid content contract")
 
     config = json.loads(Path(config_path).read_text(encoding="utf-8"))
@@ -97,16 +157,14 @@ def serve(config_path, source, output, provider=send_provider, environ=os.enviro
     result = spool / (identity + ".response.json")
     claim = spool / (identity + ".claim")
     _, key_name = PROVIDERS[endpoint]
-    key = environ.get(key_name)
-    if claim.exists():
-        if not result.exists():
-            return 75
-    elif not key:
-        return 78
-    elif publish_once(claim, identity.encode("ascii")):
-        status, response = provider(endpoint, body, key)
-        publish_once(result, receipt(identity, status, response))
-    elif not result.exists():
+    if not claim.exists():
+        key = resolve_credential(key_name, environ, config)
+        if not key and not claim.exists():
+            return 78
+        if key and publish_once(claim, identity.encode("ascii")):
+            status, response = provider(endpoint, body, key)
+            publish_once(result, receipt(identity, status, response))
+    if not result.exists():
         return 75
 
     with result.open("rb") as saved:
