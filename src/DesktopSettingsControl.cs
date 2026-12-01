@@ -145,12 +145,11 @@ namespace KnowledgeClipper
             legacySettingsV2Path = Path.Combine(Path.GetFullPath(workDirectory), "workflow-settings.v2.json");
             legacySettingsV1Path = Path.Combine(Path.GetFullPath(workDirectory), "workflow-settings.v1.json");
             portableBackupPath = settingsPath + ".bak";
-            ContractRoot = FindRelative(applicationBaseDirectory, Path.Combine("contracts", "core", "v2.4", "settings-control"), true);
+            ContractRoot = VerifyContract(applicationBaseDirectory);
             ResolverConfigurationPath = FindRelative(applicationBaseDirectory, Path.Combine("contracts", "core", "v2.1", "profile-resolver.v2.1.json"), false);
             AuthorityReleaseRoot = FindAuthorityReleaseRoot(applicationBaseDirectory);
             AuthorityVersion = ReadAuthorityVersion(applicationBaseDirectory, AuthorityReleaseRoot);
             AuthorityBinding = DesktopAuthorityBindingProjection.Load(applicationBaseDirectory);
-            VerifyContract();
             Capabilities = ReadCapabilities();
         }
 
@@ -289,12 +288,14 @@ namespace KnowledgeClipper
             return new WorkflowSettingsDocument("knowledge-clipper-workflow-settings.v3", legacy.ActiveProfileId, profiles);
         }
 
-        private void VerifyContract()
+        internal static string VerifyContract(string applicationBaseDirectory)
         {
+            var contractRoot = FindRelative(applicationBaseDirectory, Path.Combine("contracts", "core", "v2.4", "settings-control"), true);
             var checkpoint = FindRelative(applicationBaseDirectory, Path.Combine("contracts", "core", "v2.5", "checkpoints", "v2.5.1-20260830T075400Z", "checkpoint.json"), false);
-            var adapter = Path.Combine(ContractRoot, "module-settings-adapter.v3.json");
+            var adapter = Path.Combine(contractRoot, "module-settings-adapter.v3.json");
             if (!string.Equals(Sha256(checkpoint), ContractCheckpointSha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("settings-control.checkpoint-sha256-mismatch");
             if (!string.Equals(Sha256(adapter), AdapterSha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("settings-control.adapter-sha256-mismatch");
+            return contractRoot;
         }
 
         private DesktopSettingsCapabilities ReadCapabilities()
