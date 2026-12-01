@@ -108,6 +108,17 @@ namespace KnowledgeClipper
                 failures.Add("package-receipt-verification-failed:" + ex.Message);
             }
 
+            var settingsContractVerified = false;
+            try
+            {
+                DesktopWorkflowSettingsService.VerifyContract(root);
+                settingsContractVerified = true;
+            }
+            catch (Exception ex)
+            {
+                failures.Add("settings-contract-verification-failed:" + ex.Message);
+            }
+
             bool singleInstanceCreated;
             using (var probe = new Mutex(false, CanonicalSingleInstanceMutex, out singleInstanceCreated)) { }
             bool legacyCompatibilityInstanceCreated;
@@ -135,6 +146,7 @@ namespace KnowledgeClipper
                 packageTotalBytes,
                 packageTreeSha256,
                 buildReceiptSha256,
+                settingsContractVerified,
                 candidateIntegrationConfigured,
                 candidateIntegrationParsed,
                 candidateOrchestratorAutoStart = candidateIntegration != null && candidateIntegration.AutoStart,
