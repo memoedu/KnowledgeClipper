@@ -15,6 +15,7 @@ public sealed partial class BrowserSession
         {
             if (draft.Lookup != null && draft.Lookup.ContextText == sentence) return draft.Lookup;
             try {
+                if (string.IsNullOrWhiteSpace(sentence)) { draft.LookupError = "未识别到当前句子"; Publish(); return null; }
                 var cached = ReadingHistoryPolicy.Meaning(history, sentence);
                 var path = File.Exists(Overrides + "/lookup-meaning.md") ? Overrides : Defaults;
                 draft.Lookup = cached ?? await content.LookupMeaningAsync(material, settings, File.ReadAllText(path + "/lookup-meaning.md"), lifetime.Token);
@@ -62,6 +63,8 @@ public sealed partial class BrowserSession
                     if (route.Quick) {
                         await speaking;
                         foreach (var child in languageCards.Where(c => c.PreviewContent?.Fields is { IsUnresolved: false })) await SaveLanguage(child);
+                        if (languageCards.Count == 0 || languageCards.Any(c => !receipts.ContainsKey(c.Id)))
+                            error = "部分语言卡尚未生成，请继续处理草稿。";
                     }
                 } else status = "已复用历史记录";
             }

@@ -46,7 +46,7 @@ public static class FloatingSettings
 
     public static object Catalog()
     {
-        var defaults = JsonSerializer.SerializeToElement(new LanguageSettings { ContextEnabled = true }, WorkflowJson.Options);
+        var defaults = JsonSerializer.SerializeToElement(new LanguageSettings { ContextEnabled = LanguageSettings.DefaultContextEnabled, OriginalImageMode = false }, WorkflowJson.Options);
         return new {
             text = FloatingWorkflow.Entries(false), image = FloatingWorkflow.Entries(true),
             leaveMilliseconds = FloatingWorkflow.LeaveMilliseconds, fields = Fields,

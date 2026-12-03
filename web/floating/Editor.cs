@@ -21,6 +21,7 @@ public sealed partial class BrowserSession
             receipt = receipts.Count != 0, audio = draft.AudioPath, lookup = draft.Lookup, lookupError = draft.LookupError,
             replayOnly = draft.HistoryReplayOnly, showDictionary = settings.ShowDictionaryInPreview, context = material.ContextText,
             dictionary = draft.DictionaryDetails?.DisplayText, start = material.TargetStart, scope = settings.ContextGranularity };
+        if (options.Background) return new { shared };
         if (screen == "images") return new { shared, original = imageJob?.Kind == MaterialKind.OriginalImages ||
             imageJob == null && settings.OriginalImageMode == true, imageRoute = imageJob?.Route ?? imageRoute, collection = collection.Select(i => new {i.Sha256,i.Role}),
             routes = MaterialRouting.Choices(imageJob?.Kind ?? (settings.OriginalImageMode == true ? MaterialKind.OriginalImages : MaterialKind.OcrImages),

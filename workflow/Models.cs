@@ -134,6 +134,7 @@ public sealed record LanguageSettings
     public bool TypedInputAutoRead { get; init; } = true;
     public bool QuestionCardIncludeContext { get; init; } = true;
     public bool ShowDictionaryInPreview { get; init; }
+    public const bool DefaultContextEnabled = true;
     public bool ContextEnabled { get; init; }
     public string ContextGranularity { get; init; } = "sentence";
     public string PythonPath { get; init; } = @"D:\Applications\RemNoteQuickClipperRuntime\edge-tts-7.2.8\Scripts\python.exe";

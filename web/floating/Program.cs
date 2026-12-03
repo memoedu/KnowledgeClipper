@@ -12,7 +12,7 @@ await host.RunAsync();
 public sealed record HostResponse(int Status, string Content, string Mime);
 public sealed record BrowserSource(string Text, string Title, string Route, string? Prefix = null, string? Suffix = null, bool IsImage = false);
 public sealed record BrowserOptions(string Action, BrowserSource Source, JsonElement Values, string Model, string? ImageModel,
-    Dictionary<string,string> Defaults, Dictionary<string,string> Overrides, string? SavedId = null);
+    Dictionary<string,string> Defaults, Dictionary<string,string> Overrides, string? SavedId = null, bool Background = false);
 public sealed record BrowserImage(string Data, string Role);
 
 public static class Browser

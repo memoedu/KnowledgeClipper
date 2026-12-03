@@ -2,7 +2,7 @@ import {localArchive,blobFrom,png} from './storage.js';
 
 const root=document.querySelector('#content'),notice=document.querySelector('#notice');
 const listeners=new Set(), waiters=new Map(), urls=new Map(), imageLoads=new Map();
-let channel,db,source,owner,lang,view,sequence=0,pipeline=Promise.resolve(),editor,reader,audioRender,closed=false;
+let channel,db,source,owner,lang,view,sequence=0,pipeline=Promise.resolve(),editor,reader,audioRender,boot,background,closed=false;
 const tx=(zh,en)=>lang==='en'?en:zh;
 const node=(tag,text)=>{const el=document.createElement(tag);if(text!=null)el.textContent=text;return el;};
 const action=(label,run)=>{const button=node('button',label);button.type='button';button.onclick=()=>Promise.resolve(run()).catch(fail);return button;};
@@ -25,6 +25,7 @@ async function image(digest){
 function update(raw){
   if(closed)return;
   view=typeof raw==='string'?JSON.parse(raw):raw;
+  if(background){void invoke('progress',view.shared).catch(()=>{});return;}
   if(view.shared.error||view.shared.speechError||view.shared.lookupError)
     notice.textContent=[view.shared.error,view.shared.speechError,view.shared.lookupError].filter(Boolean).join('\n');
   else notice.textContent=view.shared.status;
@@ -188,16 +189,24 @@ window.clipperHost={async call(op,data){
   }
 }};
 window.addEventListener('message',async event=>{
-  if(channel||event.origin!==location.origin||event.data?.kind!=='knowledge-clipper:open'||!event.ports[0])return;
-  if(event.source!==parent&&event.source!==parent.opener)return;
+  if(event.origin!==location.origin || (event.source!==parent&&event.source!==parent.opener))return;
+  if(event.data?.kind==='knowledge-clipper:warm'){
+    void (boot??=Blazor.start()).catch(()=>{});
+    return;
+  }
+  if(channel||event.data?.kind!=='knowledge-clipper:open'||!event.ports[0])return;
   channel=event.ports[0];channel.onmessage=({data})=>{const pending=waiters.get(data.id);if(!pending)return;waiters.delete(data.id);data.error?pending.reject(new Error(data.error)):pending.resolve(data.result);};
-  ({owner,language:lang}=event.data);document.documentElement.lang=lang;source=event.data.options.source;
+  ({owner,language:lang}=event.data);document.documentElement.lang=lang;source=event.data.options.source;background=event.data.options.background;
   try{
     notice.textContent=tx('正在打开剪藏工作区…','Opening Knowledge Clipper…');
-    db=await localArchive(owner);await Blazor.start();
+    [db]=await Promise.all([localArchive(owner),boot??=Blazor.start()]);
     const initial=await dotnet('Open',JSON.stringify(event.data.options),event.data.images);
     update(initial);await command('start');
-  }catch(error){fail(error);}
+    if(background)await invoke('complete',view.shared);
+  }catch(error){
+    if(background)void invoke('complete',{error:error.message}).catch(()=>{});
+    else fail(error);
+  }
 });
 window.addEventListener('pagehide',()=>{closed=true;channel?.close();db?.close();for(const url of urls.values())URL.revokeObjectURL(url);
   for(const item of waiters.values())item.reject(new Error('窗口已关闭。'));waiters.clear();},{once:true});
