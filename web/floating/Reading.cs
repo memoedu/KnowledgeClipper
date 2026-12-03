@@ -62,9 +62,9 @@ public sealed partial class BrowserSession
                     await ReadingCards.Prepare(draft, languageCards.ToArray(), drafts, content, http, lifetime.Token, Publish);
                     if (route.Quick) {
                         await speaking;
-                        foreach (var child in languageCards.Where(c => c.PreviewContent?.Fields is { IsUnresolved: false })) await SaveLanguage(child);
-                        if (languageCards.Count == 0 || languageCards.Any(c => !receipts.ContainsKey(c.Id)))
-                            error = "部分语言卡尚未生成，请继续处理草稿。";
+                        if (speechError.Length != 0) throw new InvalidOperationException(speechError);
+                        FloatingQuickImport.CheckLanguageCards(languageCards);
+                        foreach (var child in languageCards) await SaveLanguage(child);
                     }
                 } else status = "已复用历史记录";
             }
