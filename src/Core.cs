@@ -117,7 +117,7 @@ namespace KnowledgeClipper
                 JapaneseVoice = "ja-JP-NanamiNeural",
                 KoreanVoice = "ko-KR-SunHiNeural",
                 LanguageOverride = "auto",
-                ContextModeEnabled = false,
+                ContextModeEnabled = KnowledgeClipper.Workflow.LanguageSettings.DefaultContextEnabled,
                 ContextGranularity = "sentence",
                 OriginalImageMode = false,
                 RatePercent = 0,

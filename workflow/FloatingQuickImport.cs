@@ -11,8 +11,7 @@ public static class FloatingQuickImport
         if (draft.ModeCards.Count > 0)
         {
             var children = LanguageModeCards.Children(draft, store);
-            if (children.Length == 0) throw new InvalidOperationException("默认语言模式尚未就绪。");
-            foreach (var child in children) RequireReady(child);
+            CheckLanguageCards(children);
             await LanguageModeCards.ImportAsync(draft, children.Select(c => c.ModeId!).ToArray(), store, importer, changed, ct);
             foreach (var child in LanguageModeCards.Children(draft, store)) RequireVerified(child);
         }
@@ -41,6 +40,12 @@ public static class FloatingQuickImport
         if (ids.Length != 1) throw new InvalidOperationException("快捷摘录只导入一份原始材料。");
         await ExcerptCards.ImportAsync(session, store, importer, ids, ct);
         RequireVerified(ExcerptCards.Get(session, store, ids[0]));
+    }
+
+    public static void CheckLanguageCards(IReadOnlyList<ClipDraft> children)
+    {
+        if (children.Count == 0) throw new InvalidOperationException("默认语言模式尚未就绪。");
+        foreach (var child in children) RequireReady(child);
     }
 
     private static void RequireReady(ClipDraft draft)
