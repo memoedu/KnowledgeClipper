@@ -37,6 +37,8 @@ jobs:
         env:
           KC_CHAT_OUTPUT: ${{ runner.temp }}/chat
         run: |
+          dotnet new globaljson --sdk-version 8.0.428 --roll-forward disable
+          test "$(dotnet --version)" = '8.0.428'
           npm ci --prefix web/chat
           npm run build --prefix web/chat
           build_paths=(-p:KnowledgeClipperBuildCache="$RUNNER_TEMP/obj" -p:KnowledgeClipperBuildOutput="$RUNNER_TEMP/bin")
