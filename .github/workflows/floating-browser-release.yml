@@ -20,7 +20,7 @@ permissions:
 jobs:
   publish:
     if: github.repository == 'memoedu/KnowledgeClipper' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: macos-15
     permissions:
       contents: write
     steps:
@@ -36,16 +36,15 @@ jobs:
       - name: Build the browser workflow and shared catalog
         env:
           KC_CHAT_OUTPUT: ${{ runner.temp }}/chat
-          KnowledgeClipperBuildCache: ${{ runner.temp }}/obj
-          KnowledgeClipperBuildOutput: ${{ runner.temp }}/bin
         run: |
           npm ci --prefix web/chat
           npm run build --prefix web/chat
-          dotnet publish web/floating/KnowledgeClipper.Browser.csproj -c Release -p:RuntimeFrameworkVersion=8.0.30 -o "$RUNNER_TEMP/browser"
+          build_paths=(-p:KnowledgeClipperBuildCache="$RUNNER_TEMP/obj" -p:KnowledgeClipperBuildOutput="$RUNNER_TEMP/bin")
+          dotnet publish web/floating/KnowledgeClipper.Browser.csproj -c Release -p:RuntimeFrameworkVersion=8.0.30 -o "$RUNNER_TEMP/browser" "${build_paths[@]}"
           python3 tools/package_floating.py "$RUNNER_TEMP/browser/wwwroot" "$KC_CHAT_OUTPUT" "$RUNNER_TEMP/release/knowledge-clipper-web.zip"
-          dotnet build tools/ExportFloatingCatalog -c Release
-          dotnet "$KnowledgeClipperBuildOutput/ExportFloatingCatalog/Release/net8.0/ExportFloatingCatalog.dll" modes "$RUNNER_TEMP/release/clipper_catalog.json"
-          sha256sum "$RUNNER_TEMP/release/"*
+          dotnet build tools/ExportFloatingCatalog -c Release "${build_paths[@]}"
+          dotnet "$RUNNER_TEMP/bin/ExportFloatingCatalog/Release/net8.0/ExportFloatingCatalog.dll" modes "$RUNNER_TEMP/release/clipper_catalog.json"
+          shasum -a 256 "$RUNNER_TEMP/release/"*
       - name: Publish the immutable floating bundle
         env:
           GH_TOKEN: ${{ github.token }}
