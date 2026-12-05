@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace KnowledgeClipper.Workflow;
 
 // Uses the same built-in / personal override convention as ModeConfigurationLoader.
-public sealed class ChatConfigurationLoader(string defaults, string overrides)
+public sealed class ChatConfigurationLoader(string defaults, string overrides, IReadOnlyList<string>? turnProfiles = null)
 {
     public string OverrideRoot => Path.GetFullPath(overrides);
     public string Resolve(string relative)
@@ -59,6 +59,7 @@ public sealed class ChatConfigurationLoader(string defaults, string overrides)
             if (action == "formalize-all") files.AddRange(["actions/formalize.md", "actions/formalize-answer.md"]);
             files.Add("actions/" + action + ".md");
         }
+        else if (turnProfiles != null) files.AddRange(turnProfiles);
         var snapshot = new PromptSnapshot { Provider = chat.Binding.Provider, Model = chat.Model, Effort = chat.Effort, TypeId = type.Id,
             Action = action, Revision = chat.Revision, Input = input, Images = images, ExampleImages = exampleImages,
             Files = files.Distinct(StringComparer.Ordinal).Select(file =>

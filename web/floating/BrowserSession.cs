@@ -11,7 +11,9 @@ public sealed partial class BrowserSession(BrowserOptions options)
     readonly DraftStore drafts = new(Data);
     readonly ExcerptStore excerpts = new(Data);
     readonly ImageMaterialStore images = new(Data);
-    readonly ChatConfigurationLoader chatConfig = new(Defaults + "/chat", Overrides + "/chat");
+    readonly ChatConfigurationLoader chatConfig = new(Defaults + "/chat", Overrides + "/chat",
+        options.TutorTask is "selection" or "incorrect" or "correct" or "reading"
+            ? ["profiles/whiteboard-tutor.md", $"profiles/whiteboard-{options.TutorTask}.md"] : null);
     readonly Dictionary<string,string> hashes = new();
     readonly Dictionary<string,ChatCoordinator> coordinators = new();
     readonly Dictionary<string,string> receipts = new();
