@@ -21,7 +21,8 @@ try
 
     object result = args switch
     {
-        ["plan"] => StudyCardAuthoring.Plan(Field("material"), subject, Field("language")),
+        ["plan"] => StudyCardAuthoring.Plan(Field("material"), subject, Field("language"),
+            wholeBlock: body.TryGetProperty("wholeBlock", out var wholeBlock) && wholeBlock.GetBoolean()),
         ["read-plan"] => StudyCardAuthoring.ReadPlan(Field("output"), Field("material"), body.GetProperty("imageCount").GetInt32(), subject),
         ["questions"] => StudyCardAuthoring.Questions(Selected(), Field("language")),
         ["read-questions"] => StudyCardAuthoring.ReadQuestions(Field("output"), Selected()),

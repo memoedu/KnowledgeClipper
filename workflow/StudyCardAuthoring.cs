@@ -4,7 +4,8 @@ using System.Text.Json.Serialization;
 namespace KnowledgeClipper.Workflow;
 
 public sealed record StudyCandidate(Guid Id, string Subject, string Group, string GroupSummary, string Title,
-    string Knowledge, string Reason, string Evidence, string Priority, string Kind, string? CodeLanguage);
+    string Knowledge, string Reason, string Evidence, string Priority, string Kind, string? CodeLanguage,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Target = null);
 
 public sealed record StudyJavaTest(string Input, string Output);
 public sealed record StudyJavaCheck(string Reference, StudyJavaTest[] Cases);
@@ -15,13 +16,15 @@ public sealed record StudyAuthoringRequest(string Instructions, string Input);
 
 public static class StudyCardAuthoring
 {
-    public const string Revision = "study-authoring-2";
+    public const string Revision = "study-authoring-3";
     public const int MaxCandidates = 20;
+    private const string Derivation = "derivation";
+    private const int MaxProofPoints = 3;
 
     private static readonly Dictionary<string, string> SubjectRules = new(StringComparer.Ordinal)
     {
         ["general"] = "按材料中的目标与使用场景筛选可迁移的知识；没有可靠学科时使用通用准则。",
-        ["math"] = "优先记住适用条件、触发判断、推导桥梁、关键结论和常见误用。用相似情境区分方法，在题面隐藏方法名；短题检查一个判断或步骤，完整证明另作练习。",
+        ["math"] = "依材料区分定义、条件辨析、计算方法和证明。独立定义保留成立条件，可用反例辨析；连续证明或推导按完整推理链练习。用相似情境区分方法，在题面隐藏待提取的方法名。",
         ["physics"] = "训练从现象选择系统、模型、参考系和适用规律，核对方向、量纲、符号和极限；把情境中的偶然数据与模型成立条件分开。",
         ["chemistry"] = "按粒子、结构、条件和可观察现象之间的关系设问。优先训练物质的辨析、反应条件和有理由的判断，保留温度、浓度、平衡条件等决定结论的限制。",
         ["biology"] = "按结构与功能、过程与调控、因果与证据组织。拆开混合命题，联立才有意义的对应关系用同卡多空；需要鉴别机制时用具体情境。",
@@ -44,7 +47,8 @@ public static class StudyCardAuthoring
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     };
 
-    public static StudyAuthoringRequest Plan(string material, string? subject, string language, string? focus = null)
+    public static StudyAuthoringRequest Plan(string material, string? subject, string language, string? focus = null,
+        bool wholeBlock = false)
     {
         Require(Visible(material, 64000), "请提供选中的材料或可分析的图文内容。");
         var knownSubject = subject != null && SubjectRules.ContainsKey(subject) ? subject : null;
@@ -55,15 +59,19 @@ public static class StudyCardAuthoring
             输出语言：{{OutputLanguage(language)}}。材料明确归属学科时遵循其制卡准则。材料混合时给各候选指定最相关学科；证据不足时用 general。
             {{Rules(available)}}
             提取重点是学习者选区或当前疑惑。上下文可以帮助消除歧义。focus 只表达取舍偏好，不能作为事实来源。每条候选写出知识陈述、值得练习的具体原因及可定位的材料证据，不写题面或答案。evidence 逐字引用 material 的一小段，或用 image:1 这种形式引用实际图片。group 和 groupSummary 组织少量记忆组块，同一组的标题和概要逐字一致。
+            先通读选区，判断整段的学习目标和结构，再决定如何提取。wholeBlock 为 true 表示选中的是一个完整内容块。把承担同一个学习目标的条件、步骤和结论放在同一组。原文行、段、列表项和公式只是排版边界；有多个彼此独立的目标时才分组。
+            数学证明或推导：同一结论的一条连续推导只占一个记忆组块。若整段只有这一条证明或推导，输出 wholeProof:true，全部候选都属于同一个组。即使没有 wholeBlock 标记，也按数学结构识别完整证明。唯一的核心记忆点 target:"derivation"，置于组内首位并推荐。knowledge 写清前提、目标、关键推理的顺序及理由和结论，保留足以复现证明的完整主线。不要把证明中各步、公式、条件或结论各列为一点。默认只取核心点。只有能独立训练且有迁移价值的逆向寻找思路、实质适用性判断或反例才可作为同组 optional 点，至多两条，不预设逆命题成立。短证明可用 card，完整复现需要多步作答时用 practice，核心记忆点仍保留。
+            其他材料按结构处理：语言材料用具体语境区分理解与表达；解释性正文围绕核心论点、证据或因果关系提取；操作、实验或算法保留完成目标所需的步骤关系，只将独立的判断、变式或常见故障另列；独立事实才逐点提取。混合材料按各部分的学习目标选择方法。
             推荐重点用 recommended，可补选的次要点用 optional。找不到可靠目标时返回空数组。candidate 的 kind 只可为 card 或 practice。只有需要写代码的练习才填写 codeLanguage，使用 java、bash 之类的语言标识。
-            只返回 JSON 对象：{"candidates":[{"subject":"学科 ID","group":"组块标题","groupSummary":"核心关系","title":"提取目标","knowledge":"自足的知识陈述或所练能力","reason":"为何值得练","evidence":"支持它的原文短引或图片位置","priority":"recommended","kind":"card","codeLanguage":null}]}。最多 {{MaxCandidates}} 条。
+            只返回 JSON 对象：{"wholeProof":false,"candidates":[{"subject":"学科 ID","group":"组块标题","groupSummary":"核心关系","title":"提取目标","knowledge":"自足的知识陈述或所练能力","reason":"为何值得练","evidence":"支持它的原文短引或图片位置","priority":"recommended","kind":"card","codeLanguage":null,"target":null}]}。非核心推导点的 target 为 null。全部候选最多 {{MaxCandidates}} 条。
             """;
-        return new(instructions, JsonSerializer.Serialize(new { material, subject = knownSubject, focus }, Json));
+        return new(instructions, JsonSerializer.Serialize(new { material, subject = knownSubject, focus, wholeBlock }, Json));
     }
 
     public static IReadOnlyList<StudyCandidate> ReadPlan(string output, string material, int imageCount, string? subject = null)
     {
-        var candidates = Decode<CandidatePlan>(output).Candidates;
+        var plan = Decode<CandidatePlan>(output);
+        var candidates = plan.Candidates;
         Require(candidates != null && candidates.Length <= MaxCandidates, "候选数量无效。");
         var source = WithoutWhitespace(material);
         var result = new List<StudyCandidate>();
@@ -75,6 +83,7 @@ public static class StudyCardAuthoring
                 && Visible(candidate.Title, 180) && Visible(candidate.Knowledge, 4000) && Visible(candidate.Reason, 600)
                 && Visible(candidate.Evidence, 1200) && candidate.Priority is "recommended" or "optional"
                 && candidate.Kind is "card" or "practice"
+                && (candidate.Target == null || candidate.Target == Derivation && candidate.CodeLanguage == null)
                 && (candidate.CodeLanguage == null || candidate.Kind == "practice" && LanguageId(candidate.CodeLanguage)),
                 "记忆点缺少可靠的学科、提取目标或来源信息。");
             var evidence = candidate!.Evidence.Trim();
@@ -84,9 +93,19 @@ public static class StudyCardAuthoring
                 Require(source.Contains(WithoutWhitespace(evidence), StringComparison.Ordinal), "制卡引用未出现在原材料中。");
             result.Add(new(Guid.NewGuid(), candidate!.Subject!, candidate.Group.Trim(), candidate.GroupSummary.Trim(),
                 candidate.Title.Trim(), candidate.Knowledge.Trim(), candidate.Reason.Trim(), evidence,
-                candidate.Priority, candidate.Kind, candidate.CodeLanguage));
+                candidate.Priority, candidate.Kind, candidate.CodeLanguage, candidate.Target));
         }
         CheckDistinct(result.Select(item => item.Knowledge), "候选包含重复提取目标。");
+        var groups = result.GroupBy(candidate => (candidate.Subject, candidate.Group)).ToArray();
+        Require(!plan.WholeProof || groups.Length == 1 && result[0].Target == Derivation, "完整推导必须属于同一个组。");
+        foreach (var group in groups)
+        {
+            if (!group.Any(candidate => candidate.Target == Derivation)) continue;
+            var core = group.First();
+            Require(group.Count() <= MaxProofPoints && core.Target == Derivation && core.Priority == "recommended"
+                && group.Skip(1).All(candidate => candidate.Target == null && candidate.Priority == "optional"
+                    && candidate.GroupSummary == core.GroupSummary), "推导组必须有一个核心推导和至多两个补选点。");
+        }
         return result;
     }
 
@@ -102,12 +121,13 @@ public static class StudyCardAuthoring
             输出语言：{{{OutputLanguage(language)}}}。按每个候选自己的学科准则设计可提交题目。
             {{{rules}}}
             每个输入 key 对应恰好一个题目，逐字返回给定的短编号。front 为独立可作答的题面，answer 为提交后的充分参考答案，explanation 给关键依据或评分要点。
+            target 为 derivation 时，用开放复现考查同一条完整推导，题面给出必要前提和所需证明的结论，不提示关键变形或引理。答案保留有序的完整论证及成立条件，explanation 给检查推理是否成立的要点。interaction 固定为 text/semantic。逆向思路或适用性候选只考该点对应的判断。
             interaction 使用现有网站协议 version:1。开放复现用 {"version":1,"type":"text","grading":"semantic"}。精确问答用 text、grading:"exact" 及 answers。填空用 fill_blank、grading:"exact" 或 "semantic"，blanks 含 id 与 answers，并在 front 为每空写一个数学定界符外的 {{blank:id}}。单选用 choice、options 含 id 与 text、correct_id；多选再用 multiple:true 与 correct_ids。判断用 true_false、statements 含 id、text、correct。题目不要提供正确选项或多空答案。编程题用 text/semantic，注明语言、约束、输入输出及例子，另给可检查的参考实现和关键边界。
             codeLanguage 为 java 时另返回 javaCheck，其中 reference 是不带 Markdown 围栏、读取标准输入的完整 Java Main 类，cases 是 3 至 8 组 {"input":"标准输入","output":"预期标准输出"}。覆盖普通、关键边界及常见错误，至少两种不同结果。没有要求写 Java 的题目不要输出 javaCheck。
             只返回 JSON 对象 {"questions":[{"key":"a1","front":"题面","answer":"答案","explanation":"依据","interaction":{"version":1,"type":"text","grading":"semantic"}}]}。
             """;
         var candidates = selected.Select((point, index) => new { key = WireKey(index), point.Subject,
-            point.Group, point.GroupSummary, point.Title, point.Knowledge, point.Reason, point.Evidence, point.Kind, point.CodeLanguage });
+            point.Group, point.GroupSummary, point.Title, point.Knowledge, point.Reason, point.Evidence, point.Kind, point.CodeLanguage, point.Target });
         return new(instructions, JsonSerializer.Serialize(new { candidates }, Json));
     }
 
@@ -130,6 +150,11 @@ public static class StudyCardAuthoring
                 && Visible(question.Answer, 16000) && Visible(question.Explanation, 16000)
                 && !string.Equals(question.Front.Trim(), question.Answer.Trim(), StringComparison.OrdinalIgnoreCase)
                 && KnownInteraction(question.Interaction), "题目缺少有效题面、答案或交互协议。");
+            if (candidate.Target == Derivation)
+                Require(question.Interaction.GetProperty("type").GetString() == "text"
+                    && question.Interaction.TryGetProperty("grading", out var grading)
+                    && grading.ValueKind == JsonValueKind.String && grading.GetString() == "semantic",
+                    "完整推导必须使用开放复现。");
             if (question.JavaCheck is { } check)
                 Require(candidate.CodeLanguage == "java" && Visible(check.Reference, 16000)
                     && check.Cases != null && check.Cases.Length is >= 3 and <= 8
@@ -189,10 +214,10 @@ public static class StudyCardAuthoring
         if (!condition) throw new InvalidDataException(message);
     }
 
-    private sealed record CandidatePlan(Candidate[] Candidates);
+    private sealed record CandidatePlan(Candidate[] Candidates, bool WholeProof = false);
 
     private sealed record Candidate(string Subject, string Group, string GroupSummary, string Title,
-        string Knowledge, string Reason, string Evidence, string Priority, string Kind, string? CodeLanguage);
+        string Knowledge, string Reason, string Evidence, string Priority, string Kind, string? CodeLanguage, string? Target);
 
     private sealed record WireQuestion(string Key, string Front, string Answer, string Explanation,
         JsonElement Interaction, StudyJavaCheck? JavaCheck);

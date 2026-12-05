@@ -71,6 +71,8 @@ GraspMemoEdu 复用 `workflow` 中的浮点路由、选区、语言卡、摘录�
 
 主分支的共享工作流变更由 Floating browser release 构建并发布同一提交的包和设置清单。手工构建时先构建 `web/chat`，再执行 `dotnet publish web/floating/KnowledgeClipper.Browser.csproj -c Release -p:RuntimeFrameworkVersion=8.0.30 -o <发布目录>`。用 `python tools/package_floating.py <发布目录>/wwwroot <聊天构建输出> <输出目录>/knowledge-clipper-web.zip` 打包。使用 `dotnet run --project tools/ExportFloatingCatalog -c Release -- modes <输出目录>/clipper_catalog.json` 生成同一提交的设置与模式清单。
 
+白板解惑在浏览器主对话中加载专用系统提示词。桌面和站点的共享制卡按完整学习目标提取，一个连续证明保留在一个组块，核心记忆点考查整条推导。站点更新时用同一源码版本构建 `tools/StudyCardAuthoring`，与浏览器包及模式清单配套部署。
+
 网站浮点从共享目录读取快捷开关。快捷操作在后台运行同一个工作流，普通操作和失败后打开的草稿使用原编辑器。新设置沿用一句来源上下文，已保存的上下文选择继续生效。
 
 网页包的问答附件通过浏览器生成的 `blob:` 地址预览。打包时使用网页宿主的图片策略，桌面构建继续使用 WebView 的虚拟图片地址。

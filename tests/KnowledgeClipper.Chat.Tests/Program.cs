@@ -10,6 +10,43 @@ void Reject(Action action, string name) { try { action(); } catch (Exception ex)
 var defaults = Path.Combine(repo, "modes", "chat"); var overrides = Path.Combine(output, "unit-fixture", Guid.NewGuid().ToString("N"));
 var config = new ChatConfigurationLoader(defaults, overrides);
 var session = new ChatSession { Model = "fixture" };
+var chatModes = Path.Combine(repo, "modes", "chat");
+var tutorRules = new ChatConfigurationLoader(chatModes, Path.Combine(output, "overrides"),
+    ["profiles/whiteboard-tutor.md", "profiles/whiteboard-selection.md"]);
+var tutorTurn = tutorRules.Freeze(session, "所选定理", []);
+Check(tutorTurn.Instructions.Contains("直接给出所求答案") && tutorTurn.Instructions.Contains("针对所选内容")
+    && tutorTurn.ModelInput == "所选定理", "白板说明只进入主对话的系统消息");
+Check(!tutorRules.Freeze(session, "制卡", [], "integrate").Instructions.Contains("白板解惑")
+    && !new ChatConfigurationLoader(chatModes, Path.Combine(output, "overrides"))
+        .Freeze(session, "正常问答", []).Instructions.Contains("白板解惑"),
+    "普通问答和制卡辅助动作不使用白板提示词");
+
+var proof = "设 n 为奇数，令 n=2k+1，则 n²=4k(k+1)+1，故 n² 也是奇数。";
+var request = StudyCardAuthoring.Plan(proof, "math", "zh", wholeBlock: true);
+using var planInput = JsonDocument.Parse(request.Input);
+Check(planInput.RootElement.GetProperty("wholeBlock").GetBoolean()
+    && request.Instructions.Contains("连续推导只占一个记忆组块"), "完整内容块传给共享制卡规则");
+var derivation = new { subject = "math", group = "奇数的平方", groupSummary = "代入奇数的定义并整理。",
+    title = "奇数平方的证明", knowledge = proof, reason = "练习用整数表示奇偶性。",
+    evidence = "令 n=2k+1", priority = "recommended", kind = "card", target = "derivation" };
+var optional = new { subject = "math", group = derivation.group, groupSummary = derivation.groupSummary,
+    title = "逆向判断", knowledge = "若 n² 为奇数，可以用偶数的平方仍为偶数证明 n 为奇数。",
+    reason = "用逆否命题判断。", evidence = "n² 也是奇数", priority = "optional", kind = "card" };
+string ProofPlan(params object[] candidates) => JsonSerializer.Serialize(new { wholeProof = true, candidates });
+var proofPoints = StudyCardAuthoring.ReadPlan(ProofPlan(derivation, optional), proof, 0, "math");
+Check(proofPoints.Count == 2 && proofPoints[0].Target == "derivation" && proofPoints[0].Knowledge == proof
+    && proofPoints[1].Priority == "optional", "完整证明保留单个核心记忆点与少量补选点");
+Reject(() => StudyCardAuthoring.ReadPlan(ProofPlan(derivation, optional with { group = "拆出另一组" }), proof, 0, "math"),
+    "拒绝拆组的完整证明");
+Reject(() => StudyCardAuthoring.ReadPlan(ProofPlan(derivation, optional with { priority = "recommended" }), proof, 0, "math"),
+    "拒绝把补选知识设作证明核心点");
+string ProofQuestion(string grading) => JsonSerializer.Serialize(new { questions = new[] {
+    new { key = "a1", front = "证明奇数的平方仍是奇数。", answer = proof, explanation = "整理为偶数加一。",
+        interaction = new { version = 1, type = "text", grading } }
+} });
+Check(StudyCardAuthoring.ReadQuestions(ProofQuestion("semantic"), [proofPoints[0]]).Single().Answer == proof,
+    "证明题保留完整作答目标");
+Reject(() => StudyCardAuthoring.ReadQuestions(ProofQuestion("exact"), [proofPoints[0]]), "完整证明采用开放复现");
 var first = config.Freeze(session, "原始问题", []);
 var common = config.Editable("system.md"); File.AppendAllText(common, "\n本轮验证规则。\n");
 var revised = config.Freeze(session, "原始问题", []);
