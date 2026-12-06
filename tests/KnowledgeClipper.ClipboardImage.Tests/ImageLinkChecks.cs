@@ -129,7 +129,7 @@ internal static partial class Program
         using (var rendered = Bitmap(selected.PngBytes.ToArray()))
             Check(rendered.Width == 3840 && rendered.Height == 2160, "public viewBox-only SVG preserves 16:9 dimensions at 2x resolution");
         Check(dot.Visible && selected.Original.SourceUrl == url.AbsoluteUri && selected.Original.MediaType == "image/svg+xml",
-            "real image link opens the existing five-action float with preserved source");
+            "real image link opens the image float with preserved source");
         using (var capture = new Bitmap(dot.Width, dot.Height))
         { dot.DrawToBitmap(capture, dot.ClientRectangle); var path = Path.Combine(output, "public-svg-float.png"); capture.Save(path); screenshots.Add(path); }
         File.WriteAllBytes(Path.Combine(output, "public-svg-render.png"), selected.PngBytes.ToArray());

@@ -29,12 +29,14 @@ internal sealed partial class BoundClipperForm
     private ExcerptDestinationForm excerptDestinationForm;
     private const int ExcerptDestinationHotkeyId = 0x4B43;
     private const int ReplayLastHotkeyId = 0x4B44;
+    private const int OcrHotkeyId = 0x4B45;
     [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint virtualKey);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr window, int id);
     private bool excerptDestinationHotkeyRegistered;
     private IntPtr excerptDestinationHotkeyHandle;
     private bool replayLastHotkeyRegistered;
     private IntPtr replayLastHotkeyHandle;
+    private IntPtr ocrHotkeyHandle;
     private AnkiPendingQueue ankiPending;
     private readonly HttpClient pendingAnkiHttp = new();
     private readonly CancellationTokenSource pendingAnkiLifetime = new();
@@ -106,13 +108,15 @@ internal sealed partial class BoundClipperForm
         var index = ContextMenuStrip.Items.IndexOf(originalItem) + 1;
         ContextMenuStrip.Items.Insert(index, textDotItem); ContextMenuStrip.Items.Insert(index + 1, imageDotItem);
         ContextMenuStrip.Items.Insert(index + 2, destinationItem);
-        HandleCreated += (_, _) => BindExcerptDestinationHotkey();
-        HandleDestroyed += (_, _) => UnbindExcerptDestinationHotkey();
+        HandleCreated += (_, _) => { BindExcerptDestinationHotkey(); BindOcrHotkey(); };
+        HandleDestroyed += (_, _) => { UnbindExcerptDestinationHotkey(); UnbindOcrHotkey(); };
         languageFlow.SettingsChanged += ApplyLanguageSettings;
         Shown += (_, _) => { languageWindowShown = true; ApplyGlobalSelectionSetting(); };
         ApplyLanguageSettings();
         FormClosed += (_, _) => { UnbindExcerptDestinationHotkey(); if (excerptDestinationForm != null && !excerptDestinationForm.IsDisposed) excerptDestinationForm.Close(); clipboardImageMonitor.Dispose(); clipboardImageDot.Dispose(); selectionMonitor.Dispose(); selectionDot.Dispose(); historyFlow.Dispose(); imageFlow.Dispose(); languageFlow.Dispose(); excerptFlow.Dispose(); quickFeedbackPopup?.Dispose(); };
         SetStatus("选中文字后点语言或摘录", Color.FromArgb(38, 90, 150), Color.FromArgb(238, 245, 255));
+        BindOcrHotkey();
+        _ = Task.Run(() => ImageOcrLauncher.CleanExpiredImages(config.WorkDirectory));
     }
 
     private void ShowQuickFeedback(string message)
@@ -173,6 +177,38 @@ internal sealed partial class BoundClipperForm
         replayLastHotkeyHandle = IntPtr.Zero;
     }
 
+    private void BindOcrHotkey()
+    {
+        if (!IsHandleCreated || IsDisposed || ocrHotkeyHandle != IntPtr.Zero) return;
+        const uint altNoRepeat = 0x0001 | 0x4000;
+        if (RegisterHotKey(Handle, OcrHotkeyId, altNoRepeat, (uint)Keys.O))
+            ocrHotkeyHandle = Handle;
+        else
+            SetStatus("Alt+O 已被占用。仍可通过图片浮点的「识」打开 OCR。", Color.DarkRed, Color.MistyRose);
+    }
+
+    private void UnbindOcrHotkey()
+    {
+        if (ocrHotkeyHandle == IntPtr.Zero) return;
+        UnregisterHotKey(ocrHotkeyHandle, OcrHotkeyId);
+        ocrHotkeyHandle = IntPtr.Zero;
+    }
+
+    private async Task OpenRegionOcrAsync(ClipboardImageSnapshot snapshot = null)
+    {
+        selectionDot.HideSelection();
+        clipboardImageDot.HideImage();
+        try
+        {
+            var dataRoot = config.WorkDirectory;
+            await Task.Run(() => ImageOcrLauncher.Open(dataRoot, snapshot));
+        }
+        catch (Exception ex)
+        {
+            ShowQuickFeedback("无法打开识别：" + ex.Message);
+        }
+    }
+
     private void ShowExcerptDestination()
     {
         if (languageFlow == null) return;
@@ -195,6 +231,11 @@ internal sealed partial class BoundClipperForm
     private async Task HandleClipboardImageAsync(ClipboardImageSnapshot snapshot, ClipboardImageDotAction action)
     {
         if (!clipboardImageMonitor.TryConsume(snapshot)) return;
+        if (action == ClipboardImageDotAction.Ocr)
+        {
+            await OpenRegionOcrAsync(snapshot);
+            return;
+        }
         clipboardImageDot.HideImage();
         try
         {

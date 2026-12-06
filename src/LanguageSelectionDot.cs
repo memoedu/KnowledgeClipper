@@ -9,7 +9,7 @@ using KnowledgeClipper.Workflow;
 namespace KnowledgeClipper;
 
 internal enum SelectionDotAction { Read = (int)FloatingAction.Read, Excerpt = (int)FloatingAction.Excerpt, Question = (int)FloatingAction.Card, Ask = (int)FloatingAction.Ask }
-internal enum ClipboardImageDotAction { Image = (int)FloatingAction.Image, Excerpt = (int)FloatingAction.Excerpt, Read = (int)FloatingAction.Read, Question = (int)FloatingAction.Card, Ask = (int)FloatingAction.Ask }
+internal enum ClipboardImageDotAction { Image = (int)FloatingAction.Image, Excerpt = (int)FloatingAction.Excerpt, Read = (int)FloatingAction.Read, Question = (int)FloatingAction.Card, Ask = (int)FloatingAction.Ask, Ocr = -1 }
 
 // Both floating surfaces keep their snapshot while hovered. Only uninterrupted
 // time outside the surface counts towards expiry; a new snapshot starts fresh.
@@ -68,6 +68,7 @@ internal sealed class LanguageSelectionDot : Form
     private readonly Button question;
     private readonly Button excerpt;
     private readonly Button ask;
+    private readonly Button ocr;
     private readonly bool imageMode;
     private SelectionDotAction leftAction;
     private sealed record HitArea(Rectangle Bounds);
@@ -111,7 +112,7 @@ internal sealed class LanguageSelectionDot : Form
         // conversion instead of mixing WinForms autoscaling with manual layout.
         AutoScaleMode = AutoScaleMode.None;
         BackColor = Color.FromArgb(231, 237, 245);
-        ClientSize = new Size(imageMode ? 110 : 88, 23);
+        ClientSize = new Size(imageMode ? 132 : 88, 23);
         left = new CircleButton(imageMode ? FloatingWorkflow.Image.Label : FloatingWorkflow.Read.Label, imageMode ? "image" : "read", Name + ".");
         read = imageMode ? new CircleButton(FloatingWorkflow.Read.Label, "read", Name + ".") : null;
         excerpt = new CircleButton(FloatingWorkflow.Excerpt.Label, "excerpt", Name + ".");
@@ -120,11 +121,14 @@ internal sealed class LanguageSelectionDot : Form
         tip.SetToolTip(ask, "用默认 API 模型和快速问答直接提问");
         if (imageMode)
         {
+            ocr = new CircleButton("识", "ocr", Name + ".");
+            tip.SetToolTip(ocr, "在批注工具中框选这张图片并识别");
             left.Click += (_, _) => { if (ImageSelection is { } snapshot) imageInvoke(snapshot, ClipboardImageDotAction.Image); };
             read.Click += (_, _) => { if (ImageSelection is { } snapshot) imageInvoke(snapshot, ClipboardImageDotAction.Read); };
             question.Click += (_, _) => { if (ImageSelection is { } snapshot) imageInvoke(snapshot, ClipboardImageDotAction.Question); };
             ask.Click += (_, _) => { if (ImageSelection is { } snapshot) imageInvoke(snapshot, ClipboardImageDotAction.Ask); };
             excerpt.Click += (_, _) => { if (ImageSelection is { } snapshot) imageInvoke(snapshot, ClipboardImageDotAction.Excerpt); };
+            ocr.Click += (_, _) => { if (ImageSelection is { } snapshot) imageInvoke(snapshot, ClipboardImageDotAction.Ocr); };
             ApplyQuickModes(false, false, false, false);
         }
         else
@@ -139,6 +143,7 @@ internal sealed class LanguageSelectionDot : Form
         }
         Controls.Add(left); if (imageMode) Controls.Add(read); Controls.Add(question); Controls.Add(excerpt);
         Controls.Add(ask);
+        if (imageMode) Controls.Add(ocr);
         SizeChanged += (_, _) => { LayoutActions(); RoundWindow(); PublishHitArea(); };
         LocationChanged += (_, _) => PublishHitArea();
         VisibleChanged += (_, _) => PublishHitArea();
@@ -228,13 +233,13 @@ internal sealed class LanguageSelectionDot : Form
         if (left == null || excerpt == null || question == null || ask == null) return;
         var inset = Math.Max(1, (int)Math.Round(2.0 * DeviceDpi / 96));
         var entries = FloatingWorkflow.Entries(imageMode);
-        var count = entries.Count;
+        var count = entries.Count + (imageMode ? 1 : 0);
         var diameter = Math.Min(ClientSize.Height - 2 * inset, (ClientSize.Width - (count + 1) * inset) / count);
         if (diameter <= 0) return;
         var top = (ClientSize.Height - diameter) / 2;
         for (var index = 0; index < count; index++)
         {
-            var control = entries[index].Action switch {
+            var control = index == entries.Count ? ocr : entries[index].Action switch {
                 FloatingAction.Read => imageMode ? read : left, FloatingAction.Image => left,
                 FloatingAction.Card => question, FloatingAction.Excerpt => excerpt, _ => ask
             };
@@ -245,7 +250,7 @@ internal sealed class LanguageSelectionDot : Form
     private void ApplyDpiMetrics()
     {
         if (IsDisposed) return;
-        ClientSize = new Size((int)Math.Round((imageMode ? 110.0 : 88.0) * DeviceDpi / 96), (int)Math.Round(23.0 * DeviceDpi / 96));
+        ClientSize = new Size((int)Math.Round((imageMode ? 132.0 : 88.0) * DeviceDpi / 96), (int)Math.Round(23.0 * DeviceDpi / 96));
         LayoutActions(); RoundWindow(); PublishHitArea();
     }
 
