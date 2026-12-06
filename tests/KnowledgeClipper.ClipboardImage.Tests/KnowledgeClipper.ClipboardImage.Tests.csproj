@@ -7,6 +7,7 @@
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\workflow\KnowledgeClipper.Workflow.csproj" />
     <Compile Include="..\..\src\LanguageSelectionDot.cs" Link="Production\LanguageSelectionDot.cs" />
     <Compile Include="..\..\src\ClipboardImageMonitor.cs" Link="Production\ClipboardImageMonitor.cs" />
     <Compile Include="..\..\src\ClipboardImageLink.cs" Link="Production\ClipboardImageLink.cs" />

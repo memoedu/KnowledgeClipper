@@ -18,6 +18,9 @@
 | API 问答和制卡 | 在使用的模型供应商处开通 API，设置供应商、模型和凭据。Codex 问答另需已登录的 Codex 运行时或 WakeWire。 |
 | Anki / RemNote 导出 | Anki 需安装并打开 AnkiConnect。RemNote 需安装项目的 [专用 host](../remnote-host/README.md) 和 [插件](../remnote-plugin/README.md)，再绑定自己的目标目录。 |
 | 朗读和部分识图 | 在设置中配置 Python。朗读使用 ffplay 和 MimoTTS Python 适配器。MinerU OCR 使用已配置的脚本和凭据。 |
+| 图片浮点「识」与 `Alt+O` | 使用支持 `--ocr` 的 [AnnotationCapture](https://github.com/Rowan-memoedu/AnnotationCapture) 和其中已设置的识别账号。默认发现正在运行的批注工具及本机维护安装。其他便携位置可用用户环境变量 `ANNOTATION_CAPTURE_EXE` 指定可执行文件的绝对路径。 |
+
+截图或复制图片后，点浮点「识」，在当次图片上拖动框选。按 `Alt+O` 可打开相同页面并框选当前屏幕。松开鼠标后，批注工具按现有设置识别选区并复制结果。
 
 已有本机构建版的用户应先保留原程序和数据目录。公开安装版启动时使用自己的数据目录，旧数据可在退出旧版后由用户指定原目录接入。需要沿用旧版的外部服务时，在新版本中核对连接和路径。
 

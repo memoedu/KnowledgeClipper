@@ -121,7 +121,7 @@ internal static partial class Program
             var image = new ClipboardImageSnapshot(12, anchor, DateTimeOffset.UtcNow, png);
             imageDot.ShowImage(image); await Task.Delay(70);
             buttons = Buttons(imageDot);
-            Check(string.Join(" ", buttons.Select(b => b.Text)) == "图 读 卡 摘 问" && buttons.Length == 5, "image surface shows 图 读 卡 摘 问 in order");
+            Check(string.Join(" ", buttons.Select(b => b.Text)) == "图 读 卡 摘 问 识", "image surface shows 图 读 卡 摘 问 识 in order");
             imageDot.ApplyQuickModes(true, true, true, true);
             Check(Tip(imageDot, buttons[0]).Contains("多图模式") && !Tip(imageDot, buttons[0]).Contains("后台") &&
                 Tip(imageDot, buttons[1]).Contains("后台处理") && Tip(imageDot, buttons[2]).Contains("一轮回答") && Tip(imageDot, buttons[3]).Contains("后台摘录"),
@@ -130,13 +130,14 @@ internal static partial class Program
             Check(Tip(imageDot, buttons[0]).Contains("多图模式") && Tip(imageDot, buttons[1]).Contains("语言学习") &&
                 Tip(imageDot, buttons[2]).Contains("提问") && Tip(imageDot, buttons[3]).Contains("摘录") && buttons.All(button => !Tip(imageDot, button).Contains("后台")),
                 "disabling image shortcuts restores normal language question and excerpt descriptions");
-            Check(imageDot.ClientSize == new Size((int)Math.Round(110.0 * imageDot.DeviceDpi / 96), (int)Math.Round(23.0 * imageDot.DeviceDpi / 96)) && imageDot.Height == dot.Height,
-                "five image actions retain existing surface height at actual DPI");
+            Check(Tip(imageDot, buttons[5]).Contains("框选这张图片"), "OCR describes its region selection");
+            Check(imageDot.ClientSize == new Size((int)Math.Round(132.0 * imageDot.DeviceDpi / 96), (int)Math.Round(23.0 * imageDot.DeviceDpi / 96)) && imageDot.Height == dot.Height,
+                "six image actions retain existing surface height at actual DPI");
             Check(buttons.All(button => button.Size == dot.Controls.OfType<Button>().First().Size) &&
                 buttons.Zip(buttons.Skip(1)).All(pair => pair.First.Right < pair.Second.Left),
                 "image actions retain text-button size without overlapping");
-            Check(buttons.Select(button => button.Name).SequenceEqual(new[] { "image", "read", "question", "excerpt", "ask" }.Select(action => "knowledge-clipper.image.selection-dot." + action)),
-                "all five image controls expose distinct image action identifiers");
+            Check(buttons.Select(button => button.Name).SequenceEqual(new[] { "image", "read", "question", "excerpt", "ask", "ocr" }.Select(action => "knowledge-clipper.image.selection-dot." + action)),
+                "all six image controls expose distinct image action identifiers");
             Check(area.Contains(imageDot.Bounds) && imageDot.Left > anchor.X && imageDot.Bottom < anchor.Y, "image surface sits close to the notification anchor");
             Check(GetForegroundWindow() == foreground && SendMessage(imageDot.Handle, 0x21, IntPtr.Zero, IntPtr.Zero).ToInt64() == 3, "image surface and mouse activation preserve foreground");
             Check(imageDot.ContainsScreenPoint(new Point(imageDot.Left + imageDot.Width / 2, imageDot.Top + imageDot.Height / 2)), "image surface publishes clickable bounds");
@@ -145,8 +146,8 @@ internal static partial class Program
                 Check(button.Width == button.Height && button.Region.IsVisible(button.Width / 2, button.Height / 2) && !button.Region.IsVisible(0, 0), "image button " + button.Text + " uses the text surface's circular hit area");
                 button.PerformClick();
             }
-            Check(imageCalls.TakeLast(5).Select(c => c.Action).SequenceEqual(new[] { ClipboardImageDotAction.Image, ClipboardImageDotAction.Read, ClipboardImageDotAction.Question, ClipboardImageDotAction.Excerpt, ClipboardImageDotAction.Ask }) &&
-                imageCalls.TakeLast(5).All(c => ReferenceEquals(c.Image, image)), "all five image actions dispatch the exact frozen image");
+            Check(imageCalls.TakeLast(6).Select(c => c.Action).SequenceEqual(new[] { ClipboardImageDotAction.Image, ClipboardImageDotAction.Read, ClipboardImageDotAction.Question, ClipboardImageDotAction.Excerpt, ClipboardImageDotAction.Ask, ClipboardImageDotAction.Ocr }) &&
+                imageCalls.TakeLast(6).All(c => ReferenceEquals(c.Image, image)), "all six image actions dispatch the exact frozen image");
             SaveSurface(imageDot, "image-" + screenIndex + ".png");
             foreach (var point in new[] { area.Location, new Point(area.Right - 1, area.Bottom - 1) })
             {
