@@ -78,7 +78,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           python -m pip install 'jsonschema==4.25.1'
           npm --prefix content-worker ci --no-audit --no-fund
-          npm --prefix content-worker run test:ocr-human-resolution-schemas
+          python .github/ci/check_ocr_contracts.py
           npm --prefix content-worker run canary:ocr-missing:offline
           npm --prefix content-worker run canary:ocr-ambiguous:offline
           dotnet run --project tests/QuestionWorkflow.ContractTests -c Release -- $env:GITHUB_WORKSPACE
