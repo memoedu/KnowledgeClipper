@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   validate:
-    name: pr-gate
+    name: common-tests
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
@@ -35,3 +35,89 @@ jobs:
         run: |
           npm --prefix content-worker ci
           npm --prefix content-worker test
+  scope:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      platform: ${{ steps.detect.outputs.platform }}
+    steps:
+      - id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" > "$RUNNER_TEMP/changed.json"
+          python3 - <<'PY'
+          import fnmatch, json, os
+          from pathlib import Path
+          rows = [f for page in json.loads((Path(os.environ["RUNNER_TEMP"])/"changed.json").read_text()) for f in page]
+          patterns = ["src/*","content-worker/*","contracts/*","core-v3/*","tests/*","desktop/*","workflow/*","orchestrator/*","tools/*Overlay*","Directory.Build.props","build*.ps1",".github/workflows/pr-gate.yml",".github/ci/*"]
+          paths = {p for f in rows for p in (f["filename"], f.get("previous_filename")) if p}
+          selected = len(rows) >= 3000 or any(fnmatch.fnmatchcase(path, pattern) for path in paths for pattern in patterns)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("platform=" + str(selected).lower(), file=output)
+          PY
+  contracts:
+    needs: scope
+    if: needs.scope.outputs.platform == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Validate offline OCR and shared contract fixtures
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install 'jsonschema==4.25.1'
+          npm --prefix content-worker ci --no-audit --no-fund
+          python .github/ci/check_ocr_contracts.py
+          npm --prefix content-worker run canary:ocr-missing:offline
+          npm --prefix content-worker run canary:ocr-ambiguous:offline
+      - name: Verify Core foundation and SDK consumer boundaries
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:KC_DOTNET_PATH = (Get-Command dotnet).Source
+          $out = Join-Path $env:GITHUB_WORKSPACE ".ci-build"
+          dotnet build core-v3/src/KnowledgeClipper.Core.V3.Host -c Release -o "$env:GITHUB_WORKSPACE/core-v3/src/KnowledgeClipper.Core.V3.Host/bin/Release/net8.0"
+          dotnet build core-v3/tests/KnowledgeClipper.Core.V3.FoundationTests -c Release -o "$out/foundation"
+          dotnet "$out/foundation/KnowledgeClipper.Core.V3.FoundationTests.dll" --receipt "$env:RUNNER_TEMP/core-foundation.json"
+      - name: Verify isolated playback and question workflow contracts
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $out = Join-Path $env:GITHUB_WORKSPACE ".ci-build"
+          dotnet build core-v3/tests/KnowledgeClipper.Core.V3.Phase2Tests -c Release -o "$out/phase2"
+          dotnet "$out/phase2/KnowledgeClipper.Core.V3.Phase2Tests.dll" --playback-control-self-test "$env:RUNNER_TEMP/playback-fixture"
+          dotnet build tests/FakeWorker -c Release -o "$env:GITHUB_WORKSPACE/tests/FakeWorker/bin/Release/net8.0"
+          dotnet build tests/QuestionWorkflow.ContractTests -c Release -o "$out/question"
+          dotnet "$out/question/QuestionWorkflow.ContractTests.dll" $env:GITHUB_WORKSPACE
+  require:
+    name: pr-gate
+    if: always()
+    needs: [scope, validate, contracts]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every applicable suite
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          COMMON: ${{ needs.validate.result }}
+          SELECTED: ${{ needs.scope.outputs.platform }}
+          PLATFORM: ${{ needs.contracts.result }}
+        run: |
+          set -eu
+          test "$SCOPE" = success && test "$COMMON" = success
+          case "$SELECTED" in true) expected=success ;; false) expected=skipped ;; *) exit 1 ;; esac
+          for result in $PLATFORM; do test "$result" = "$expected"; done

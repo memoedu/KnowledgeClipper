@@ -26,6 +26,10 @@ canary/
 releases/
 dist/
 artifacts/
+# Version the Core source while keeping generated artifacts ignored.
+!/core-v3/src/KnowledgeClipper.Core.V3.Kernel/Artifacts/
+/core-v3/src/KnowledgeClipper.Core.V3.Kernel/Artifacts/*
+!/core-v3/src/KnowledgeClipper.Core.V3.Kernel/Artifacts/FileArtifactStore.cs
 receipts/
 **/receipts/
 **/releases/
