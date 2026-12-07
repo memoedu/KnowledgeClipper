@@ -3,5 +3,8 @@ contracts/v1/checkpoints/contracts-v1-stable-checkpoint-20260825T115938Z.json -t
 contracts/core/v2.5/checkpoints/v2.5.1-20260830T075400Z/checkpoint.json -text
 contracts/core/v2.4/settings-control/module-settings-adapter.v3.json -text
 
+contracts/core/v2.10/checkpoints/v2.10.6-20260902T041800Z/checkpoint.json -text
+contracts/core/v3/capabilities/capability-catalog*.json -text
+
 # Fixture manifests verify exact byte hashes and include whitespace-sensitive inputs.
 content-worker/fixtures/** text=auto eol=lf

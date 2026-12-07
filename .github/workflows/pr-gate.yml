@@ -81,10 +81,16 @@ jobs:
           python .github/ci/check_ocr_contracts.py
           npm --prefix content-worker run canary:ocr-missing:offline
           npm --prefix content-worker run canary:ocr-ambiguous:offline
+          $env:KC_DOTNET_PATH = (Get-Command dotnet).Source
+          $out = Join-Path $env:GITHUB_WORKSPACE ".ci-build"
           dotnet build tests/FakeWorker -c Release -o "$env:GITHUB_WORKSPACE/tests/FakeWorker/bin/Release/net8.0"
-          dotnet run --project core-v3/tests/KnowledgeClipper.Core.V3.FoundationTests -c Release "-p:KnowledgeClipperBuildOutput=$env:GITHUB_WORKSPACE/.ci-build" -- --receipt "$env:RUNNER_TEMP/core-foundation.json"
-          dotnet run --project core-v3/tests/KnowledgeClipper.Core.V3.Phase2Tests -c Release -- --playback-control-self-test "$env:RUNNER_TEMP/playback-fixture"
-          dotnet run --project tests/QuestionWorkflow.ContractTests -c Release -- $env:GITHUB_WORKSPACE
+          dotnet build core-v3/src/KnowledgeClipper.Core.V3.Host -c Release -o "$env:GITHUB_WORKSPACE/core-v3/src/KnowledgeClipper.Core.V3.Host/bin/Release/net8.0"
+          dotnet build core-v3/tests/KnowledgeClipper.Core.V3.FoundationTests -c Release -o "$out/foundation"
+          dotnet "$out/foundation/KnowledgeClipper.Core.V3.FoundationTests.dll" --receipt "$env:RUNNER_TEMP/core-foundation.json"
+          dotnet build core-v3/tests/KnowledgeClipper.Core.V3.Phase2Tests -c Release -o "$out/phase2"
+          dotnet "$out/phase2/KnowledgeClipper.Core.V3.Phase2Tests.dll" --playback-control-self-test "$env:RUNNER_TEMP/playback-fixture"
+          dotnet build tests/QuestionWorkflow.ContractTests -c Release -o "$out/question"
+          dotnet "$out/question/QuestionWorkflow.ContractTests.dll" $env:GITHUB_WORKSPACE
   require:
     name: pr-gate
     if: always()
