@@ -56,3 +56,7 @@ Windows 悬浮式知识采集工具，活动源码仅位于本仓库 `D:\Project
 - 浮点稳定性、读音及旧设置已经通过用户验收，本次拆分应保留这些行为。
 - 新测试使用独立的 D 盘缓存和公开材料。界面布局检查用 `tools/Invoke-IsolatedDesktopTest.ps1` 的隔离 Windows 桌面，不切换用户桌面。
 - 凭据、用户草稿、运行数据和构建产物不进入 Git；保留其他线程已有改动。
+
+## 合并前验证
+
+向 `main` 的改动通过 PR 提交。运行 `tools/automation/Test-Maintenance.ps1` 的 Windows 离线组和 `content-worker` 的 npm 单测。浮窗、OCR、核心或消费方合同变化另执行相应平台构建和合成样本。 仅在当前候选提交的 GitHub Actions 检查 `pr-gate` 成功、没有冲突或有效的变更请求时合并。更新候选提交后重新验证。
