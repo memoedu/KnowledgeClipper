@@ -36,7 +36,7 @@ try {
     }
     Write-Host 'Checking code line layout in the real WebView2 chat and card preview...'
     $uiName = 'KnowledgeClipper.ChatUi.Tests'
-    Invoke-Checked $DotnetPath @('build', "tests\$uiName\$uiName.csproj", '-c', 'Release', '--nologo', "-p:KnowledgeClipperBuildOutput=$build", "-p:KnowledgeClipperBuildCache=$cache")
+    Invoke-Checked $DotnetPath @('build', "tests\$uiName\$uiName.csproj", '-c', 'Release', '--nologo', "-p:KnowledgeClipperBuildOutput=$build", "-p:KnowledgeClipperBuildCache=$cache", "-p:KnowledgeClipperChatOutput=$(Join-Path $build 'chat-view')")
     $uiDll = Join-Path $build "$uiName\Release\net8.0-windows\win-x64\$uiName.dll"
     $release = Join-Path $build 'RemNoteQuickClipper.Desktop\Release\net8.0-windows\win-x64'
     & (Join-Path $RepositoryPath 'tools\Invoke-IsolatedDesktopTest.ps1') -Executable $DotnetPath `

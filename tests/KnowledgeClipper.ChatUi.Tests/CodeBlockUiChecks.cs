@@ -47,7 +47,11 @@ internal static class CodeBlockUiChecks
         async Task Wait(string condition) {
             var watch = Stopwatch.StartNew();
             while (web.CoreWebView2 == null || await Js(condition) != "true") {
-                if (watch.Elapsed.TotalSeconds > 45) throw new Exception("Code UI timeout: " + condition);
+                if (watch.Elapsed.TotalSeconds > 45) {
+                    var hostError = typeof(LanguageChatForm).GetField("error", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(form);
+                    var page = web.CoreWebView2 == null ? "WebView2 not initialized" : await Js("JSON.stringify({url:location.href,ready:document.readyState,cards:document.querySelectorAll('.card-editor').length,body:document.body?.innerText?.slice(0,250)})");
+                    throw new Exception("Code UI timeout: " + condition + ", host: " + hostError + ", page: " + page);
+                }
                 await Task.Delay(30);
             }
         }
