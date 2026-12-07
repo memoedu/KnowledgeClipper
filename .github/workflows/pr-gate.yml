@@ -81,6 +81,9 @@ jobs:
           python .github/ci/check_ocr_contracts.py
           npm --prefix content-worker run canary:ocr-missing:offline
           npm --prefix content-worker run canary:ocr-ambiguous:offline
+          dotnet build tests/FakeWorker -c Release -o "$env:GITHUB_WORKSPACE/tests/FakeWorker/bin/Release/net8.0"
+          dotnet run --project core-v3/tests/KnowledgeClipper.Core.V3.FoundationTests -c Release "-p:KnowledgeClipperBuildOutput=$env:GITHUB_WORKSPACE/.ci-build" -- --receipt "$env:RUNNER_TEMP/core-foundation.json"
+          dotnet run --project core-v3/tests/KnowledgeClipper.Core.V3.Phase2Tests -c Release -- --playback-control-self-test "$env:RUNNER_TEMP/playback-fixture"
           dotnet run --project tests/QuestionWorkflow.ContractTests -c Release -- $env:GITHUB_WORKSPACE
   require:
     name: pr-gate
