@@ -26,6 +26,7 @@
     <DefineConstants>$(DefineConstants);CLIPPER_RELEASE_UPDATES</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="KnowledgeClipper.ChatUi.Tests"/>
     <Content Include="..\licenses\Markdig.txt" Link="licenses\Markdig.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\licenses\Velopack.txt" Link="licenses\Velopack.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="$(NuGetPackageRoot)\microsoft.web.webview2\1.0.4258.31\LICENSE.txt" Link="licenses\Microsoft.Web.WebView2.txt" CopyToOutputDirectory="PreserveNewest" />

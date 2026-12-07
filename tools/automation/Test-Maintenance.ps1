@@ -36,11 +36,20 @@ try {
     }
     Write-Host 'Checking code line layout in the real WebView2 chat and card preview...'
     $uiName = 'KnowledgeClipper.ChatUi.Tests'
-    Invoke-Checked $DotnetPath @('build', "tests\$uiName\$uiName.csproj", '-c', 'Release', '--nologo', "-p:KnowledgeClipperBuildOutput=$build", "-p:KnowledgeClipperBuildCache=$cache")
-    $uiDll = Join-Path $build "$uiName\Release\net8.0-windows\$uiName.dll"
+    Invoke-Checked $DotnetPath @('build', "tests\$uiName\$uiName.csproj", '-c', 'Release', '--nologo', "-p:KnowledgeClipperBuildOutput=$build", "-p:KnowledgeClipperBuildCache=$cache", "-p:KnowledgeClipperChatOutput=$(Join-Path $build 'chat-view')")
+    $uiDll = Join-Path $build "$uiName\Release\net8.0-windows\win-x64\$uiName.dll"
     $release = Join-Path $build 'RemNoteQuickClipper.Desktop\Release\net8.0-windows\win-x64'
-    & (Join-Path $RepositoryPath 'tools\Invoke-IsolatedDesktopTest.ps1') -Executable $DotnetPath `
-        -Arguments @($uiDll, $RepositoryPath, $release, (Join-Path $reports 'code-blocks'), '--code-blocks-only') -TimeoutSeconds 180
+    $uiArguments = @($uiDll, $RepositoryPath, $release, (Join-Path $reports 'code-blocks'), '--code-blocks-only')
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+        # The disposable runner already owns a private desktop. WebView2 needs that desktop's window station.
+        $savedUiSetting = $env:KNOWLEDGECLIPPER_ISOLATED_UI_TEST
+        try {
+            $env:KNOWLEDGECLIPPER_ISOLATED_UI_TEST = '1'
+            Invoke-Checked $DotnetPath $uiArguments
+        } finally { $env:KNOWLEDGECLIPPER_ISOLATED_UI_TEST = $savedUiSetting }
+    } else {
+        & (Join-Path $RepositoryPath 'tools\Invoke-IsolatedDesktopTest.ps1') -Executable $DotnetPath -Arguments $uiArguments -TimeoutSeconds 180
+    }
     if ($LASTEXITCODE -ne 0) { throw "Code block UI checks failed with exit code $LASTEXITCODE" }
     $passed.Add('code block WebView2 layout')
     foreach ($component in @('remnote-host', 'remnote-plugin')) {
