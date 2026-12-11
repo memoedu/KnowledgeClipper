@@ -198,7 +198,7 @@ internal sealed class LanguageChatForm : Form
             error = auxiliaryError ?? root.Auxiliary.Current.Binding.Error, needsReconciliation = root.Auxiliary.Current.Binding.NeedsReconciliation };
         var state = ChatView.Build(Draft.Id, root, current.Types, models, visibleCount, Display, CopyMath,
             session => conversations.TryGetValue(session, out var c) && c.Busy, Busy, coordinator.Busy, auxiliaryCoordinator.Busy,
-            error, exportStatus, cardPreview, auxiliary);
+            error, exportStatus, cardPreview, auxiliary, defaultExport: ExportRouting.For(Draft, questionView: true));
         web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(state, ViewJson));
     }
 

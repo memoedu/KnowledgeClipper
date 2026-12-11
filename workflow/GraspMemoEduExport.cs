@@ -80,6 +80,11 @@ public static class GraspMemoEduExport
         }).ToArray();
     }
 
+    public static GraspMemoEduItem LocalFile(Guid id, CaptureMaterial source, string front, string back,
+        ImageAsset? frontImage, ImageAsset? backImage, bool card) =>
+        Item(id, card ? "card" : "excerpt", card ? "fast-answer" : "excerpt-manual", front, back, Source(source),
+            Images("front", frontImage == null ? [] : [frontImage]), Images("back", backImage == null ? [] : [backImage]));
+
     private static string Join(params string?[] fields) => string.Join("\n\n", fields.Where(value => !string.IsNullOrWhiteSpace(value)));
     private static GraspMemoEduSource Source(CaptureMaterial material) => new(
         Limit(material.SelectedText, 18000), Limit(material.ContextText ?? "", 18000), Limit(material.SourceTitle, 400));

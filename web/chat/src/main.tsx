@@ -21,9 +21,9 @@ type Proposal = {id:string;action:string;targetSide?:'front'|'back';status:strin
 type Model = {id:string;name:string;efforts:string[];inputModalities:string[];defaultEffort?:string};
 type Auxiliary = {provider:string;model:string;effort?:string;models:Model[];loading:boolean;busy:boolean;error?:string;needsReconciliation:boolean};
 type StudyPlan = {cardId:string;candidates?:{id:string;knowledge:string;reason:string;kind:'card'|'practice'}[];selected:string[];ready:boolean;imported:boolean};
-type State = {draftId:string;study?:boolean;conversationId?:string;canUndoClose?:boolean;tabs?:{id:string;title:string;busy:boolean;forking?:boolean;needsReconciliation:boolean}[];
+type State = {draftId:string;study?:boolean;defaultExport?:string;conversationId?:string;canUndoClose?:boolean;tabs?:{id:string;title:string;busy:boolean;forking?:boolean;needsReconciliation:boolean}[];
   sourceMessages?:{id:string;title:string;conversation:string}[];busy:boolean;error?:string;status:string;provider:string;model:string;effort?:string;typeId:string;input:string;
-  includeExamples:boolean;useQuestionTypeDefaults?:boolean;messages:Message[];total:number;hasSent?:boolean;models:Model[];types:{id:string;label:string;modelHint?:string}[];
+  includeExamples:boolean;useQuestionTypeDefaults?:boolean;messages:Message[];total:number;hasDialogue?:boolean;hasSent?:boolean;models:Model[];types:{id:string;label:string;modelHint?:string}[];
   attachments:{sha256:string}[];cards:Card[];proposals:Proposal[];exportStatus:Record<string,string>;needsReconciliation:boolean;
   conversationBusy?:boolean;auxiliary?:Auxiliary;studyAuthoring?:StudyPlan;cardPreview?:{cardId:string;revision:number;front:string;back:string}};
 const reportUiError = (error:unknown) => send('uiError',{message:error instanceof Error?error.message:String(error),stack:error instanceof Error?error.stack:''});
@@ -129,7 +129,7 @@ function CardEditor({card,state,onIntegrate}:{card:Card;state:State;onIntegrate:
         onChange={e=>{if(side==='front')setFrontAnnotation(e.target.value);else setAnnotation(e.target.value);send('editCard',{cardId:card.id,[side==='front'?'frontAnnotation':'annotation']:e.target.value});}} placeholder="可输入批注、Markdown、公式与图片"/></label>
         <div className="annotation-tools"><ActionButton disabled={auxiliaryUnavailable||!(side==='front'?frontAnnotation:annotation).trim()} onClick={()=>send('compose',{cardId:card.id,action:'formalize-annotation',side,requirements})}>书面化</ActionButton></div></div>}
     </section>)}
-    <div className="tools card-tools"><ActionButton disabled={auxiliaryUnavailable||!(front.trim()||back.trim()||frontAnnotation.trim()||annotation.trim()||state.messages.length)} aria-busy={auxiliary?.busy&&state.proposals.some(p=>p.action==='formalize-all'&&p.status==='pending')||false} onClick={()=>send('compose',{cardId:card.id,action:'formalize-all',requirements})}>全部书面化</ActionButton>
+    <div className="tools card-tools"><ActionButton disabled={auxiliaryUnavailable||!(front.trim()||back.trim()||frontAnnotation.trim()||annotation.trim()||(state.hasDialogue??state.messages.length))} aria-busy={auxiliary?.busy&&state.proposals.some(p=>p.action==='formalize-all'&&p.status==='pending')||false} onClick={()=>send('compose',{cardId:card.id,action:'formalize-all',requirements})}>全部书面化</ActionButton>
       <ActionButton disabled={!card.canUndo||historyPending} title="Ctrl+Z" onClick={()=>send('undo',{cardId:card.id})}>撤销上次编辑</ActionButton>
       <ActionButton disabled={!card.canRedo||historyPending} title="Ctrl+Y" onClick={()=>send('redo',{cardId:card.id})}>重做上次编辑</ActionButton>
       {frozen&&<ActionButton onClick={()=>send('copyCard',{cardId:card.id})}>编辑为新草稿</ActionButton>}
@@ -167,9 +167,9 @@ function CardEditor({card,state,onIntegrate}:{card:Card;state:State;onIntegrate:
     {preview&&<section ref={previewElement} className="card-preview" aria-label="卡片预览"><h2>卡片预览</h2><h3>正面</h3><div className="message-body"><PreviewMarkdown text={preview.front}/></div><h3>背面</h3><div className="message-body"><PreviewMarkdown text={preview.back}/></div></section>}
     <div className="export"><span role="status">{state.exportStatus[card.id]||(state.study?'草稿':'尚未导出')}</span>
       {state.study?<ActionButton className="primary" disabled={state.busy||frozen} onClick={()=>send('export',{cardId:card.id,destination:'study'})}>保存到个人自由学习</ActionButton>:<>
-      <ActionButton className="primary" disabled={state.busy} onClick={()=>send('export',{cardId:card.id,destination:'RemNote'})}>确认并导入 RemNote</ActionButton>
-      <ActionButton disabled={state.busy} onClick={()=>send('export',{cardId:card.id,destination:'Anki'})}>确认并导入 Anki</ActionButton>
-      <ActionButton disabled={state.busy} onClick={()=>send('export',{cardId:card.id,destination:'GraspMemoEdu'})}>保存到 GraspMemoEdu</ActionButton></>}</div>
+      <ActionButton className={!state.defaultExport||state.defaultExport==='RemNote'?'primary':undefined} disabled={state.busy} onClick={()=>send('export',{cardId:card.id,destination:'RemNote'})}>确认并导入 RemNote</ActionButton>
+      <ActionButton className={state.defaultExport==='Anki'?'primary':undefined} disabled={state.busy} onClick={()=>send('export',{cardId:card.id,destination:'Anki'})}>确认并导入 Anki</ActionButton>
+      <ActionButton className={state.defaultExport==='GraspMemoEdu'?'primary':undefined} disabled={state.busy} onClick={()=>send('export',{cardId:card.id,destination:'GraspMemoEdu'})}>保存到 GraspMemoEdu</ActionButton></>}</div>
   </div>;
 }
 

@@ -45,6 +45,7 @@ public static class ExportRouting
 
     public static ExportDestination ForMode(LanguageSettings settings, ModeDefinition definition) =>
         settings.ModeDestinations.TryGetValue(definition.Id, out var selected) ? selected :
+            settings.DefaultToGraspMemoEdu == true ? ExportDestination.GraspMemoEdu :
             definition.OutputKind == "language" ? ExportDestination.Anki : ExportDestination.RemNote;
 
     public static ExportDestination For(ClipDraft draft, bool questionView = false)

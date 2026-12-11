@@ -30,6 +30,10 @@ RemNote 独立连接支持 IPv4、IPv6 回环安装入口和 Origin:null 沙箱�
 
 当前包包含各轮已经验收的聊天、同页分叉、Tab 关闭/恢复/排序、共享卡片、历史、批注、撤销/重做、补充要求和双端导出修改。源码、部署与验收分别留痕；本轮证据见[图片链接验收](D:/Artifacts/KnowledgeClipper/image-link-20261019/validation.md)，此前代码整合见 [收尾记录](D:/Artifacts/KnowledgeClipper/closeout-20261016/closeout.md)。
 
+## Mac 上的文件导入
+
+Apple 芯片的 Mac 可以用[文件导入工具](tools/MacClipper/README.md)绑定 GraspMemoEdu，将本机 Markdown、文本或 PNG 导入个人自由学习。网页剪藏的问答和制卡也可在安装后的网页应用中使用。
+
 ## 使用与设置
 
 桌面直连 OpenAI Responses 时，收到余额耗尽错误即用 DeepSeek 续跑。图像使用 `deepseek-flash`，高推理纯文字使用 `deepseek-v4-pro`。流式正文、结构化内容和图片沿用原有验证，已有部分回复的请求继续保留原回执。OpenAI 从 `OPENAI_ENV_FILE` 或本机外部 `.env.local` 读取凭据，DeepSeek 优先用剪藏专用凭据。

@@ -61,7 +61,10 @@ internal sealed partial class LanguageDesktopFlow : IDisposable
         };
         if (!hasSavedSettings && config?.PublicDistribution == true)
             Settings = Settings with { NodePath = config.NodePath, PythonPath = config.PythonPath, FfplayPath = config.FfplayPath };
-        Settings = Settings with { OriginalImageMode = Settings.OriginalImageMode ?? initial.OriginalImageMode };
+        Settings = Settings with {
+            OriginalImageMode = Settings.OriginalImageMode ?? initial.OriginalImageMode,
+            DefaultToGraspMemoEdu = Settings.DefaultToGraspMemoEdu ?? (LanguageGraspMemoEdu.HasBinding(dataRoot) ? true : null)
+        };
         Settings.Validate();
         store = new DraftStore(dataRoot);
         historyLookup = new LanguageHistoryLookup(dataRoot);

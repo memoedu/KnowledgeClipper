@@ -62,6 +62,7 @@ public sealed partial class BrowserSession(BrowserOptions options)
             }
             var saved = WorkflowJson.Read<SessionIndex>(Data + "/session.json");
             draft = drafts.Find(saved.Id)!; material = draft.Material; route = saved.Route; screen = saved.Screen;
+            if (draft.Chat != null) PrepareAuxiliary(draft.Chat);
             excerpt = saved.Excerpt == null ? null : excerpts.Find(saved.Excerpt);
             imageJob = saved.ImageJob == null ? null : images.Find(saved.ImageJob);
             collection.AddRange(saved.Collection);
@@ -139,7 +140,19 @@ public sealed partial class BrowserSession(BrowserOptions options)
             draft.Chat.Assets.AddRange(collection.DistinctBy(a => a.Sha256));
         }
         draft.Chat.Compositions.Add(new() { TypeId = draft.Chat.TypeId });
-        draft.Chat.Auxiliary = new(); draft.Chat.Auxiliary.Current.Model = draft.Chat.Model;
+        PrepareAuxiliary(draft.Chat);
+    }
+
+    void PrepareAuxiliary(ChatSession chat)
+    {
+        chat.Auxiliary ??= new();
+        chat.Auxiliary.Provider = "api";
+        var auxiliary = chat.Auxiliary.Current;
+        if (!models.Any(model => model.Id == auxiliary.Model))
+        {
+            auxiliary.Model = settings.Model;
+            auxiliary.Effort = null;
+        }
     }
 
     void AddImages(BrowserImage[] inputs)

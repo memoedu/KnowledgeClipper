@@ -6,7 +6,7 @@ public static class ChatView
     public static object Build(string draftId, ChatSession root, ChatQuestionType[] types, IReadOnlyList<ChatModel> models,
         int visibleCount, Func<string, string?, string?> display, Func<string, string?, ChatCopyMath[]> copyMath,
         Func<ChatSession, bool> tabBusy, bool busy, bool activeBusy, bool auxiliaryBusy,
-        string? error, IReadOnlyDictionary<string, string> exportStatus, object? cardPreview, object auxiliary, bool study = false)
+        string? error, IReadOnlyDictionary<string, string> exportStatus, object? cardPreview, object auxiliary, bool study = false, ExportDestination defaultExport = ExportDestination.RemNote)
     {
         var chat = ChatWorkspace.Active(root);
         var sourceIds = root.Compositions.SelectMany(c => c.FrontSources.Concat(c.BackSources)).ToHashSet();
@@ -17,7 +17,7 @@ public static class ChatView
                 needsReconciliation = session.Binding.NeedsReconciliation || session.Fork is { Stage: not "verified" } };
         }
         return new {
-            draftId, study, conversationId = root.ActiveConversationId, tabs = ChatWorkspace.OpenIds(root).Select(Tab),
+            draftId, study, defaultExport = defaultExport.ToString(), conversationId = root.ActiveConversationId, tabs = ChatWorkspace.OpenIds(root).Select(Tab),
             canUndoClose = root.ClosedTabs.Count > 0, busy, conversationBusy = activeBusy && chat.Fork is not { Stage: not "verified" },
             error = error ?? chat.Binding.Error,
             status = auxiliaryBusy ? "正在处理卡片…" : activeBusy && chat.Fork is { Stage: not "verified" } ? "正在建立或核对分叉…" :
@@ -27,7 +27,7 @@ public static class ChatView
                 canFork = ChatWorkspace.CanFork(chat, m), parts = m.Parts.Select((p, i) => new { p.Kind, p.Text,
                     displayText = display(m.Id + ":" + i, p.Text), copyMath = copyMath(m.Id + ":" + i, p.Text),
                     image = p.Image == null ? null : new { p.Image.Sha256 } }) }),
-            total = chat.Messages.Count, hasSent = chat.Prompts.Count > 0, models, types, attachments = chat.Attachments.Select(a => new { a.Sha256 }),
+            hasDialogue = ChatComposition.HasDialogue(root), total = chat.Messages.Count, hasSent = chat.Prompts.Count > 0, models, types, attachments = chat.Attachments.Select(a => new { a.Sha256 }),
             sourceMessages = ChatWorkspace.Messages(root).Where(m => sourceIds.Contains(m.Id)).Select(m => new { m.Id,
                 title = m.Text.Length > 32 ? m.Text[..32] + "…" : m.Text,
                 conversation = root.Messages.Any(x => x.Id == m.Id) ? "原对话" : root.Branches.First(b => b.Session.Messages.Any(x => x.Id == m.Id)).Title }),

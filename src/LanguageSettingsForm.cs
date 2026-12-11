@@ -197,6 +197,9 @@ internal sealed class LanguageSettingsForm : Form
         try { studyAccount.Text = LanguageGraspMemoEdu.Load(dataRoot)?.DisplayName ?? "尚未授权"; }
         catch (InvalidOperationException ex) { studyAccount.Text = ex.Message; }
         Add("GraspMemoEdu 账号", studyAccount);
+        var useStudyByDefault = new CheckBox { AutoSize = true, Text = "默认导入 GraspMemoEdu",
+            Checked = value.DefaultToGraspMemoEdu == true, Enabled = LanguageGraspMemoEdu.HasBinding(dataRoot) };
+        var studyDefault = value.DefaultToGraspMemoEdu;
         var studyConnect = new Button { Text = "打开网页授权…", AutoSize = true, Name = "knowledge-clipper.export.graspmemoedu-connect" };
         studyConnect.Click += async (_, _) =>
         {
@@ -206,14 +209,20 @@ internal sealed class LanguageSettingsForm : Form
             {
                 var account = await LanguageGraspMemoEdu.ConnectAsync(dataRoot,
                     code => studyAccount.Text = "请在网页核对配对码 " + code, lifetime.Token);
-                if (!IsDisposed) studyAccount.Text = "已授权：" + account.DisplayName;
+                if (IsDisposed) return;
+                studyAccount.Text = "已授权：" + account.DisplayName;
+                studyDefault ??= true;
+                useStudyByDefault.Enabled = true;
+                useStudyByDefault.Checked = studyDefault == true;
+                flow.SaveSettings(flow.Settings with { DefaultToGraspMemoEdu = studyDefault });
             }
             catch (Exception ex) { if (!IsDisposed) studyAccount.Text = ex.Message; }
             finally { if (!IsDisposed) studyConnect.Enabled = true; }
         };
         Add("", studyConnect);
+        Add("默认导出", useStudyByDefault);
         Add("默认规则", new Label { AutoSize = true, ForeColor = Color.DimGray,
-            Text = "语言制卡默认导入 Anki，其他模式默认导入 RemNote。每种模式可单独修改。\n设置用于新材料；已确认导入的内容与目标保持固定。" });
+            Text = "可为每种模式单独选择导出对象。使用默认值时，绑定后导入网站，未绑定时语言制卡导入 Anki，其他模式导入 RemNote。已确认的导出目标保持固定。" });
         Add("RemNote 目录", new Label { AutoSize = true, ForeColor = Color.DimGray,
             Text = value.RemNoteRootTitle + " → 模式目录。普通内容只有正面时保存为笔记；挖空及正反面内容制卡。" });
         ModeSnapshot[] excerptExportModes;
@@ -239,8 +248,9 @@ internal sealed class LanguageSettingsForm : Form
         {
             var destination = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList,
                 Name = "knowledge-clipper.export.destination." + definition.Id, AccessibleName = "knowledge-clipper.export.destination." + definition.Id };
-            destination.Items.AddRange(new object[] { ExportDestination.Anki, ExportDestination.RemNote, ExportDestination.GraspMemoEdu });
-            destination.SelectedItem = ExportRouting.ForMode(value, definition);
+            destination.Items.AddRange(new object[] { "使用默认值", ExportDestination.Anki, ExportDestination.RemNote, ExportDestination.GraspMemoEdu });
+            destination.SelectedItem = value.ModeDestinations.TryGetValue(definition.Id, out var explicitDestination)
+                ? (object)explicitDestination : destination.Items[0];
             destinationEdits.Add(definition.Id, destination); Add(definition.Name, destination);
         }
         var modeEdits = config.Modes.ToDictionary(m => m.Definition.Id, m => new ModeEdit(m), StringComparer.Ordinal);
@@ -421,7 +431,11 @@ internal sealed class LanguageSettingsForm : Form
             try
             {
                 var modeDestinations = new Dictionary<string, ExportDestination>(value.ModeDestinations ?? new(), StringComparer.Ordinal);
-                foreach (var edit in destinationEdits) modeDestinations[edit.Key] = (ExportDestination)edit.Value.SelectedItem;
+                foreach (var edit in destinationEdits)
+                {
+                    if (edit.Value.SelectedItem is ExportDestination selected) modeDestinations[edit.Key] = selected;
+                    else modeDestinations.Remove(edit.Key);
+                }
                 var changed = value with { GlobalSelection = globalSelection.Checked, LanguageAutoRead = languageAutoRead.Checked, TypedInputAutoRead = typedAutoRead.Checked,
                     ClipboardImageDotEnabled = clipboardImage.Checked, QuickLanguage = quickLanguage.Checked, QuickQuestion = quickQuestion.Checked,
                     QuickExcerpt = quickExcerpt.Checked,
@@ -429,6 +443,7 @@ internal sealed class LanguageSettingsForm : Form
                     OriginalExcerptDocumentTitle = flow.Settings.OriginalExcerptDocumentTitle,
                     OriginalExcerptHotkey = excerptHotkey.Text.Trim(),
                     ReplayLastHotkey = replayHotkey.Text.Trim(),
+                    DefaultToGraspMemoEdu = useStudyByDefault.Enabled ? useStudyByDefault.Checked : studyDefault,
                     ModeDestinations = modeDestinations, RemNoteSdkEndpoint = remNoteEndpoint.Text.Trim(),
                     ExcerptDeckPath = excerptDeck.Text.Trim(), ExcerptModesDirectory = excerptModes.Text.Trim(),
                     OcrDefaultRoute = ((MaterialRoute)ocrRoute.SelectedItem).Id,
