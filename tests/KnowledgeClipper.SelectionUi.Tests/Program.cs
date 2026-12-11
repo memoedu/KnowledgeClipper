@@ -37,6 +37,9 @@ internal static class Program
 
     private static async Task RunAsync(string[] args)
     {
+        // This suite accesses the desktop by reflection, so the compiler
+        // omits the otherwise copied reference from the test .deps manifest.
+        var assembly = Assembly.LoadFrom(Path.Combine(AppContext.BaseDirectory, "KnowledgeClipper.dll"));
         if (args.Length == 3 && args[2] == "--deck-settings") { await DeckSettingsChecks.RunAsync(args[0], args[1]); return; }
         if (args.Length == 3 && args[2] == "--all-settings") { await AllSettingsChecks.RunAsync(args[0], args[1]); return; }
         if (args.Length == 3 && args[2] == "--excerpt") { await ExcerptUiChecks.RunAsync(args[0], args[1]); return; }
@@ -46,7 +49,6 @@ internal static class Program
         if (args.Length == 3 && args[2] == "--multi-image") { await MultiImageUiChecks.RunAsync(args[1]); return; }
         if (args.Length == 3 && args[2] == "--original-image-previews") { await OriginalImagePreviewChecks.RunAsync(args[0], args[1]); return; }
         if (args.Length != 2) throw new ArgumentException("SelectionUi.Tests <project-root> <receipt-path>");
-        var assembly = Assembly.Load("KnowledgeClipper");
         var snapshotType = assembly.GetType("KnowledgeClipper.SelectionSnapshot", true)!;
         object Snapshot(Point anchor)
         {
@@ -60,8 +62,9 @@ internal static class Program
         object? Call(object target, string method, params object[] values) => target.GetType().GetMethod(method, Instance)!.Invoke(target, values);
         Button Button(Form form, string name) => (Button)form.Controls.Find(name, true).Single();
         var parameter = Expression.Parameter(snapshotType);
-        var action = Expression.Lambda(typeof(Action<>).MakeGenericType(snapshotType),
-            Expression.Call(typeof(Program).GetMethod(nameof(Selected), BindingFlags.Static | BindingFlags.NonPublic)!, Expression.Convert(parameter, typeof(object))), parameter).Compile();
+        var dotAction = Expression.Parameter(typeof(string));
+        var action = Expression.Lambda(typeof(Action<,>).MakeGenericType(snapshotType, typeof(string)),
+            Expression.Call(typeof(Program).GetMethod(nameof(Selected), BindingFlags.Static | BindingFlags.NonPublic)!, Expression.Convert(parameter, typeof(object))), parameter, dotAction).Compile();
         using (var dot = (Form)assembly.GetType("KnowledgeClipper.LanguageSelectionDot", true)!.GetConstructors(Instance).Single(c => c.GetParameters().Length == 1 && c.GetParameters()[0].ParameterType == action.GetType()).Invoke([action]))
         {
             foreach (var screen in Screen.AllScreens)
@@ -73,8 +76,9 @@ internal static class Program
                     var snapshot = Snapshot(anchor); var foreground = GetForegroundWindow();
                     Call(dot, "ShowSelection", snapshot); await Task.Delay(60);
                     Check(dot.Visible && screen.WorkingArea.Contains(dot.Bounds), "dot stays in actual display work area at " + anchor);
-                    Check(dot.ClientSize == new Size((int)Math.Round(88.0 * dot.DeviceDpi / 96), (int)Math.Round(23.0 * dot.DeviceDpi / 96)),
-                        "four independent actions keep the compact height at actual display DPI");
+                    Check(dot.Controls.OfType<Button>().Count(button => button.Visible) == 3 &&
+                        dot.Controls.OfType<Button>().All(button => button.Width == button.Height),
+                        "three selection actions use compact circular targets at actual display DPI");
                     if (anchor == center)
                     {
                         var gap = Math.Max(2, 2 * dot.DeviceDpi / 96);

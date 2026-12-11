@@ -89,6 +89,8 @@ public sealed partial class RemNoteConnection(HttpClient http, string endpoint) 
             else
             {
                 var health = await RequireHealthyAsync(ct);
+                if (plan.RootTitle == ExportRouting.PendingQueueRoot && !True(health, "pendingQueueSupported"))
+                    throw new InvalidDataException("请更新剪藏专用 RemNote host 和插件以使用待处理队列；草稿已保留。");
                 if (plan.Cards.SelectMany(c => c.Front.Concat(c.Back.SelectMany(r => r))).Any(p => p.Kind == "mermaid") &&
                     !True(health, "mermaidSupported"))
                     throw new InvalidDataException("请更新剪藏 RemNote 插件以显示 Mermaid 图；源码与草稿已保留，尚未写入。");
@@ -213,8 +215,10 @@ public sealed partial class RemNoteConnection(HttpClient http, string endpoint) 
         Require(result.GetProperty("schemaVersion").GetString() == plan.SchemaVersion && result.GetProperty("sourceId").GetString() == plan.SourceId, "导入身份");
         var rootId = Id(result, "rootRemId"); var directory = Id(result, "documentRemId");
         Require(plan.RootRemId == null || plan.RootRemId == rootId, "根目录");
+        if (plan.RootTitle == ExportRouting.PendingQueueRoot)
+            Require(plan.DocumentPath.Length == 0 && directory == rootId, "待处理队列根目录");
         Require(plan.TargetDocumentId == null || plan.TargetDocumentId == directory, "所选摘录目录");
-        if (plan.DocumentIds != null)
+        if (plan.DocumentIds != null || plan.RootTitle == ExportRouting.PendingQueueRoot)
         {
             Require(result.TryGetProperty("directoryNodes", out var directories), "类型目录原始节点");
             var chain = directories.EnumerateArray().ToArray();
@@ -224,7 +228,7 @@ public sealed partial class RemNoteConnection(HttpClient http, string endpoint) 
             {
                 var node = chain[i];
                 Require(True(node, "isDocument") && (i == 0 ? Id(node, "remId") == rootId :
-                    i > plan.DocumentIds.Length || Id(node, "remId") == plan.DocumentIds[i - 1]), "类型目录身份和 document 标记");
+                    plan.DocumentIds == null || i > plan.DocumentIds.Length || Id(node, "remId") == plan.DocumentIds[i - 1]), "目录身份和 document 标记");
                 Require(i == 0 ? node.GetProperty("parentId").ValueKind == JsonValueKind.Null : Id(node, "parentId") == Id(chain[i - 1], "remId"), "类型目录祖先位置");
                 var title = string.Concat(node.GetProperty("text").EnumerateArray().Select(p => p.ValueKind == JsonValueKind.String ? p.GetString() : p.GetProperty("text").GetString()));
                 Require(title == (i == 0 ? plan.RootTitle : plan.DocumentPath[i - 1]), "类型目录标题");

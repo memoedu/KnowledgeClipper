@@ -8,6 +8,7 @@ export const CAPABILITIES=[KNOWLEDGE_CLIPPER_CAPABILITY,KNOWLEDGE_CLIPPER_MEDIA_
 CAPABILITIES.push(NAVIGATION_CAPABILITY);
 CAPABILITIES.push('knowledge-clipper.background-transport.v1');
 CAPABILITIES.push('knowledge-clipper.question-daily-documents.v1');
+CAPABILITIES.push('knowledge-clipper.pending-queue.v1');
 CAPABILITIES.push(MERMAID_CAPABILITY);
 export const STATUS_KEY='knowledge-clipper.connection-status';
 export const WRITE_SETTING='knowledge-clipper-enable-import';
@@ -77,6 +78,6 @@ export async function startRuntime(plugin:ReactRNPlugin) {
    catch(error){if(!stopped)send({id:message.id,error:error instanceof Error?error.message:String(error)},current);}
  };
  worker.onerror=()=>{connected=false;rejectWaits();status('后台连接组件加载失败，请重新加载剪藏插件');};
- worker.postMessage({type:'start',hello:{type:'hello',token,protocol:'knowledge-clipper.transport.v1',pluginId:'knowledge-clipper',version:'1.0.2',capabilities:CAPABILITIES}});
+ worker.postMessage({type:'start',hello:{type:'hello',token,protocol:'knowledge-clipper.transport.v1',pluginId:'knowledge-clipper',version:'1.0.3',capabilities:CAPABILITIES}});
  return ()=>{stopped=true;connected=false;rejectWaits();worker.postMessage({type:'stop'});worker.terminate();URL.revokeObjectURL(workerURL);status('已停用');};
 }

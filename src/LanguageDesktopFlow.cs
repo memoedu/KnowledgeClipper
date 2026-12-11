@@ -131,6 +131,12 @@ internal sealed partial class LanguageDesktopFlow : IDisposable
     internal Task<bool> StartQuestionTextAsync(string text) => StartTextCoreAsync(text, "question");
 
     internal Task<bool> StartTranslationTextAsync(string text) => StartTextCoreAsync(text, "translation");
+    internal void StartCopiedText(CaptureMaterial material)
+    {
+        var settings = Settings;
+        StartMaterial(material, new InputMetadata("clipboard-text", "language", ReadRequested: settings.LanguageAutoRead),
+            settings, ModeConfigurationLoader.Load(ModeDefaults, ModeOverrides), DateTimeOffset.UtcNow, settings.QuickLanguage);
+    }
 
     internal string StartPreparedMaterial(CaptureMaterial material, LanguageSettings snapshot, string intent = "language", bool quick = false)
     {

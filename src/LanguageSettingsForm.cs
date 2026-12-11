@@ -11,6 +11,67 @@ using KnowledgeClipper.Workflow;
 
 namespace KnowledgeClipper;
 
+internal sealed class FloatingDotSettings : TableLayoutPanel
+{
+    private readonly CheckedListBox dots;
+    private readonly string[] initial;
+    private readonly string[] configured;
+    private sealed record Choice(string Id, string Label);
+
+    internal FloatingDotSettings(FloatingDotTrigger trigger, string id, string[] configured)
+    {
+        this.configured = configured;
+        initial = DesktopFloatingDots.Layout(trigger, configured);
+        var available = DesktopFloatingDots.Available(trigger);
+        Name = "knowledge-clipper.floating.layout." + id;
+        ColumnCount = 2; RowCount = 2; Height = 100;
+        ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        dots = new CheckedListBox { CheckOnClick = true, DisplayMember = nameof(Choice.Label), Dock = DockStyle.Fill,
+            IntegralHeight = false, Name = Name + ".actions", AccessibleName = "显示与顺序" };
+        foreach (var action in initial.Concat(available.Except(initial, StringComparer.Ordinal)))
+            dots.Items.Add(new Choice(action, DesktopFloatingDots.Label(action)), initial.Contains(action));
+        Controls.Add(dots, 0, 0);
+        SetRowSpan(dots, 2);
+        var up = new Button { Text = "上移", Name = Name + ".up", AutoSize = true, Dock = DockStyle.Fill };
+        var down = new Button { Text = "下移", Name = Name + ".down", AutoSize = true, Dock = DockStyle.Fill };
+        Controls.Add(up, 1, 0); Controls.Add(down, 1, 1);
+        void UpdateButtons()
+        {
+            up.Enabled = dots.SelectedIndex > 0;
+            down.Enabled = dots.SelectedIndex >= 0 && dots.SelectedIndex < dots.Items.Count - 1;
+        }
+        dots.SelectedIndexChanged += (_, _) => UpdateButtons();
+        up.Click += (_, _) => MoveSelected(-1);
+        down.Click += (_, _) => MoveSelected(1);
+        UpdateButtons();
+    }
+
+    private void MoveSelected(int offset)
+    {
+        var index = dots.SelectedIndex;
+        var target = index + offset;
+        if (index < 0 || target < 0 || target >= dots.Items.Count) return;
+        var item = dots.Items[index];
+        var enabled = dots.GetItemChecked(index);
+        dots.Items.RemoveAt(index);
+        dots.Items.Insert(target, item);
+        dots.SetItemChecked(target, enabled);
+        dots.SelectedIndex = target;
+    }
+
+    internal string[] Value
+    {
+        get
+        {
+            var enabled = dots.CheckedItems.Cast<Choice>().Select(choice => choice.Id).ToArray();
+            return enabled.SequenceEqual(initial) ? configured : enabled;
+        }
+    }
+}
+
 internal sealed class LanguageSettingsForm : Form
 {
     private readonly CancellationTokenSource lifetime = new();
@@ -72,20 +133,23 @@ internal sealed class LanguageSettingsForm : Form
         var globalSelection = new CheckBox { Text = "选中文字时显示浮点", Checked = value.GlobalSelection, AutoSize = true,
             Name = "knowledge-clipper.language.global-selection", AccessibleName = "knowledge-clipper.language.global-selection" };
         Add("文字浮点", globalSelection);
-        var clipboardImage = new CheckBox { Text = "剪贴板加入图片时显示浮点；悬停保持，移开 2 秒后隐藏", Checked = value.ClipboardImageDotEnabled, AutoSize = true,
+        var clipboardImage = new CheckBox { Text = "复制图片时显示浮点", Checked = value.ClipboardImageDotEnabled, AutoSize = true,
             Name = "knowledge-clipper.floating.clipboard-image", AccessibleName = "knowledge-clipper.floating.clipboard-image" };
         Add("图片浮点", clipboardImage);
+        var selectedDots = new FloatingDotSettings(FloatingDotTrigger.Selection, "selected-text", value.SelectedTextDots);
+        var copiedTextDots = new FloatingDotSettings(FloatingDotTrigger.CopiedText, "copied-text", value.CopiedTextDots);
+        var copiedImageDots = new FloatingDotSettings(FloatingDotTrigger.CopiedImage, "copied-image", value.CopiedImageDots);
+        Add("浮点顺序", new Label { AutoSize = true, ForeColor = Color.DimGray,
+            Text = "勾选要显示的浮点。列表从上到下对应浮点从左到右。" });
+        Add("选中文字", selectedDots);
+        Add("复制文字", copiedTextDots);
+        Add("复制图片", copiedImageDots);
         Add("快捷模式", new Label { AutoSize = true, ForeColor = Color.DimGray,
             Text = "只用于点击浮点：后台生成并导入，成功时不打开窗口；失败或需要处理时打开原页面。各路径可分别开关。" });
         CheckBox Quick(string id, string text, bool enabled) => new() { Text = text, Checked = enabled, AutoSize = true,
             Name = "knowledge-clipper.floating.quick-" + id, AccessibleName = "knowledge-clipper.floating.quick-" + id };
-        var quickLanguage = Quick("language", "按默认格式生成并导入；原图只用理解与朗读", value.QuickLanguage); Add("读 · 语言", quickLanguage);
-        var quickQuestion = Quick("question", "生成本次回答并导入，不展开追问", value.QuickQuestion); Add("卡 · 提问制卡", quickQuestion);
+        var quickLanguage = Quick("language", "按默认格式生成并导入", value.QuickLanguage); Add("读 · 语言", quickLanguage);
         var quickExcerpt = Quick("excerpt", "直接导入本次原文或单张图片，不生成其他卡片", value.QuickExcerpt); Add("摘 · 摘录", quickExcerpt);
-        Add("图 · 多图", new Label { AutoSize = true, ForeColor = Color.DimGray, Name = "knowledge-clipper.floating.multiple-images",
-            Text = "始终打开多图模式，可继续收集正面和反面图片。" });
-        Add("", new Label { AutoSize = true, ForeColor = Color.DimGray,
-            Text = "读、问、摘的快捷开关同时作用于文字和图片浮点，只处理当前选区或单张图片。导出对象沿用各模式的设置；主窗口操作仍进入正常页面。" });
         ComboBox RouteChoice(string id, string selected, MaterialRoute[] routes, bool punctuation = false)
         {
             var box = new ComboBox { Name = "knowledge-clipper.routing." + id, DropDownStyle = ComboBoxStyle.DropDownList, DisplayMember = "Name" };
@@ -437,7 +501,9 @@ internal sealed class LanguageSettingsForm : Form
                     else modeDestinations.Remove(edit.Key);
                 }
                 var changed = value with { GlobalSelection = globalSelection.Checked, LanguageAutoRead = languageAutoRead.Checked, TypedInputAutoRead = typedAutoRead.Checked,
-                    ClipboardImageDotEnabled = clipboardImage.Checked, QuickLanguage = quickLanguage.Checked, QuickQuestion = quickQuestion.Checked,
+                    ClipboardImageDotEnabled = clipboardImage.Checked,
+                    SelectedTextDots = selectedDots.Value, CopiedTextDots = copiedTextDots.Value, CopiedImageDots = copiedImageDots.Value,
+                    QuickLanguage = quickLanguage.Checked, QuickQuestion = flow.Settings.QuickQuestion,
                     QuickExcerpt = quickExcerpt.Checked,
                     OriginalExcerptDocumentId = flow.Settings.OriginalExcerptDocumentId,
                     OriginalExcerptDocumentTitle = flow.Settings.OriginalExcerptDocumentTitle,

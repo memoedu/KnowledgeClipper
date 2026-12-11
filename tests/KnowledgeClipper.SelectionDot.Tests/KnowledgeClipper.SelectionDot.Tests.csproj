@@ -8,6 +8,7 @@
     <OutputPath>D:\Artifacts\KnowledgeClipper\maintenance\dot\bin\</OutputPath>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\workflow\KnowledgeClipper.Workflow.csproj" />
     <Compile Include="..\..\src\LanguageSelectionDot.cs" Link="Production\LanguageSelectionDot.cs" />
   </ItemGroup>
 </Project>

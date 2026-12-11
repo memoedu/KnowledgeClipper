@@ -73,6 +73,28 @@ import { clipIdentity, clipNodeSnapshot, clipStructureSnapshot, KnowledgeClipper
 import {verifyEmptyBackEditor} from '../../src/testing/plain-structure-canary';
 import {MERMAID_POWERUP} from '../../src/api/mermaid';
 
+describe('pending queue root',()=>{
+ it('appends plain entries and one separator per source directly under the same root Document',async()=>{
+  const sdk=fakeSdk(),adapter=new KnowledgeClipperAdapter(sdk.plugin,()=>true);
+  const input:ClipPlan={...plan(),rootTitle:'待处理队列',documentPath:[]};
+  input.cards=[{...input.cards[0],kind:'plain',back:[]}];
+  const first:any=await adapter.export({plan:input,newSource:true});
+  const second:any=await adapter.export({plan:{...input,sourceId:'second-queue-entry'},newSource:true});
+  expect(first.rootRemId).toBe(first.documentRemId);
+  expect(first.directoryNodes).toHaveLength(1);
+  expect(first.directoryNodes[0]).toMatchObject({parentId:null,isDocument:true});
+  expect(second.documentRemId).toBe(first.documentRemId);
+  expect(second.documentChildren).toEqual([first.cards[0].remIds[0],first.batchSeparator.remId,
+    second.cards[0].remIds[0],second.batchSeparator.remId]);
+  expect(first.cards[0].cardIds).toEqual([]);
+  expect(first.batchSeparator.node.text).toEqual([]);
+  const before=sdk.writes;
+  expect((await adapter.export(input) as any).batchSeparator).toEqual(first.batchSeparator);
+  expect(sdk.writes).toBe(before);
+  expect(()=>validateClipPlan({...input,documentPath:['12.11']})).toThrow('Invalid root Document route');
+ });
+});
+
 describe('native Mermaid source and renderer binding',()=>{
  it('round trips exact graph source as code, never plain text or an image',()=>{
   const source='flowchart LR\n A[输入] --> B[输出]';

@@ -9,9 +9,9 @@ using KnowledgeClipper.Workflow;
 internal static class FloatingSettingsChecks
 {
     private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-    private static readonly string[] PageIds = ["capture", "floating", "routing", "speech", "anki", "content", "runtime", "destinations", "modes"];
+    private static readonly string[] PageIds = ["capture", "floating", "routing", "speech", "anki", "content", "runtime", "hotkeys", "destinations", "modes"];
     private static readonly string[] FloatingIds = ["knowledge-clipper.language.global-selection", "knowledge-clipper.floating.clipboard-image",
-        "knowledge-clipper.floating.quick-language", "knowledge-clipper.floating.quick-question", "knowledge-clipper.floating.quick-excerpt"];
+        "knowledge-clipper.floating.quick-language", "knowledge-clipper.floating.quick-excerpt"];
     [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
     private static T Find<T>(Form form, string id) where T : Control => (T)form.Controls.Find(id, true).Single();
     private static object? Get(object target, string field) => target.GetType().GetField(field, Instance)!.GetValue(target);
@@ -34,7 +34,7 @@ internal static class FloatingSettingsChecks
         var optedOut = JsonSerializer.Deserialize<LanguageSettings>("{\"quickLanguage\":false,\"quickQuestion\":true,\"quickExcerpt\":false}", WorkflowJson.Options)!;
         Check(!optedOut.QuickLanguage && optedOut.QuickQuestion && !optedOut.QuickExcerpt,
             "explicit saved language quick opt-out and the other quick-mode preferences remain unchanged");
-        var baseline = new LanguageSettings { GlobalSelection = false, TypedInputAutoRead = false, SpeechAutoPlay = false, QuickScreenshot = true,
+        var baseline = new LanguageSettings { GlobalSelection = false, TypedInputAutoRead = false, SpeechAutoPlay = false, QuickScreenshot = true, QuickQuestion = true,
             PythonPath = Path.Combine(dataRoot, "unused-python.exe"), ApiBaseUrl = "http://127.0.0.1:1", AnkiEndpoint = "http://127.0.0.1:1",
             ModeDestinations = new() { ["unavailable-saved-mode"] = ExportDestination.Anki } };
         WorkflowJson.Save(settingsPath, baseline);
@@ -77,7 +77,7 @@ internal static class FloatingSettingsChecks
             Check(boundsAfterShown.Count == 0, "opening finishes layout before first display without subsequent window movement");
             var tabs = Controls(form).OfType<TabControl>().Single();
             Check(!tabs.Multiline && tabs.TabPages.Cast<TabPage>().Select(p => p.Name).SequenceEqual(PageIds.Select(id => "knowledge-clipper.language.page." + id)),
-                "all nine settings sections are unique and use a fixed single tab row");
+                "all settings sections are unique and use a fixed single tab row");
             var floating = Find<TabPage>(form, "knowledge-clipper.language.page.floating");
             tabs.SelectedTab = floating; await Task.Delay(40);
             foreach (var id in FloatingIds)
@@ -85,13 +85,11 @@ internal static class FloatingSettingsChecks
                 var input = Find<CheckBox>(form, id);
                 Check(floating.Contains(input) && input.Enabled, "floating section owns the editable setting " + id);
             }
-            Check(FloatingIds.Select(id => Find<CheckBox>(form, id).Checked).SequenceEqual(new[] { false, true, true, false, true }),
+            Check(FloatingIds.Select(id => Find<CheckBox>(form, id).Checked).SequenceEqual(new[] { false, true, true, true }),
                 "language and excerpt quick modes are enabled by default and existing text-dot opt-out is retained");
-            Check(Controls(floating).OfType<Label>().Any(label => label.Text.Contains("同时作用于文字和图片浮点")),
-                "shared quick settings describe both text and single-image floating actions");
-            Check(!Controls(form).Any(control => control.Name == "knowledge-clipper.floating.quick-screenshot") &&
-                Find<Label>(form, "knowledge-clipper.floating.multiple-images").Text.Contains("始终打开多图模式"),
-                "legacy screenshot quick switch is absent and 图 explicitly opens multi-image collection");
+            var copied = Find<CheckedListBox>(form, "knowledge-clipper.floating.layout.copied-text.actions");
+            Check(copied.CheckedItems.Cast<object>().Select(copied.GetItemText).SequenceEqual(new[] { "稍" }),
+                "only Later is enabled by default after copying text");
             Snapshot(form, "floating-settings-default");
             foreach (var size in new[] { form.Size, form.MinimumSize })
             {
@@ -120,13 +118,20 @@ internal static class FloatingSettingsChecks
                 Snapshot(form, "floating-settings-" + size.Width);
             }
             Check(File.ReadAllText(settingsPath) == originalJson, "opening, scrolling and repeated section changes do not rewrite saved settings");
+            copied.SetItemChecked(1, true);
+            copied.SelectedIndex = 1;
+            Find<Button>(form, "knowledge-clipper.floating.layout.copied-text.up").PerformClick();
+            var images = Find<CheckedListBox>(form, "knowledge-clipper.floating.layout.copied-image.actions");
+            for (var i = 0; i < images.Items.Count; i++) images.SetItemChecked(i, false);
             foreach (var id in FloatingIds) Find<CheckBox>(form, id).Checked = !Find<CheckBox>(form, id).Checked;
             Find<Button>(form, "knowledge-clipper.language.save-settings").PerformClick();
             Check(form.IsDisposed, "all floating toggles save through the production save action");
         }
         var saved = WorkflowJson.Read<LanguageSettings>(settingsPath);
         Check(saved.GlobalSelection && !saved.ClipboardImageDotEnabled && !saved.QuickLanguage && saved.QuickQuestion && !saved.QuickExcerpt && saved.QuickScreenshot,
-            "visible floating preferences persist while the hidden legacy screenshot value is preserved");
+            "visible floating preferences persist while legacy values are preserved");
+        Check(saved.CopiedTextDots?.SequenceEqual(new[] { "read", "later" }) == true && saved.CopiedImageDots is { Length: 0 } &&
+            saved.SelectedTextDots == null, "order and per-trigger visibility are saved independently, including all off");
         Check(saved.ModeDestinations["unavailable-saved-mode"] == ExportDestination.Anki && saved.Practice == baseline.Practice && saved.Voice == baseline.Voice &&
             saved.OcrDefaultRoute == baseline.OcrDefaultRoute && saved.OriginalDefaultRoute == baseline.OriginalDefaultRoute,
             "saving floating preferences preserves unrelated capture, voice, route and unavailable-mode settings");
@@ -135,8 +140,11 @@ internal static class FloatingSettingsChecks
             form.Show(main);
             var page = Find<TabPage>(form, "knowledge-clipper.language.page.floating");
             ((TabControl)page.Parent!).SelectedTab = page;
-            Check(FloatingIds.Select(id => Find<CheckBox>(form, id).Checked).SequenceEqual(new[] { true, false, false, true, false }),
-                "reopening projects all five visible saved values back into the floating section");
+            Check(FloatingIds.Select(id => Find<CheckBox>(form, id).Checked).SequenceEqual(new[] { true, false, false, false }),
+                "reopening restores the visible saved toggles");
+            var copied = Find<CheckedListBox>(form, "knowledge-clipper.floating.layout.copied-text.actions");
+            Check(copied.CheckedItems.Cast<object>().Select(copied.GetItemText).SequenceEqual(new[] { "读", "稍" }),
+                "reopening restores the edited copy order");
             Find<CheckBox>(form, "knowledge-clipper.floating.quick-excerpt").Checked = true;
             form.Close();
         }

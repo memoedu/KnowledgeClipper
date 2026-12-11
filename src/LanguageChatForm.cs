@@ -48,7 +48,11 @@ internal sealed class LanguageChatForm : Form
     private readonly Dictionary<string, (string Raw, string Display, ChatCopyMath[] CopyMath)> displayCache = new();
     private readonly Dictionary<string, (long Length, DateTime Modified, string Status)> exportStatusCache = new();
     private static readonly JsonSerializerOptions ViewJson = new(WorkflowJson.Options) { WriteIndented = false };
-    internal Action<string> WriteClipboardText { get; set; } = text => Clipboard.SetText(text, TextDataFormat.UnicodeText);
+    internal Action<string> WriteClipboardText { get; set; } = text =>
+    {
+        Clipboard.SetText(text, TextDataFormat.UnicodeText);
+        SystemClipboardImageSource.MarkUserCopy();
+    };
     private CancellationTokenSource requestCancellation;
     internal event Action<ClipDraft> Saved;
     internal ChatCoordinator Coordinator => coordinator;
