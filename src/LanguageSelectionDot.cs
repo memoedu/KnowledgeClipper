@@ -210,9 +210,10 @@ internal sealed class LanguageSelectionDot : Form
         var anchor = imageMode ? ImageSelection.Anchor : new Point(Selection.X, Selection.Y);
         var area = Screen.FromPoint(anchor).WorkingArea;
         var gap = Math.Max(2, 2 * DeviceDpi / 96);
-        var x = anchor.X + gap; var y = anchor.Y - Height - gap;
+        var x = anchor.X + gap;
+        var y = anchor.Y + gap;
         if (x + Width > area.Right) x = anchor.X - Width - gap;
-        if (y < area.Top) y = anchor.Y + gap;
+        if (y + Height > area.Bottom) y = anchor.Y - Height - gap;
         Location = new Point(Math.Clamp(x, area.Left, Math.Max(area.Left, area.Right - Width)),
             Math.Clamp(y, area.Top, Math.Max(area.Top, area.Bottom - Height)));
     }
