@@ -20,6 +20,7 @@ internal sealed class ClipboardImageMonitor : IDisposable
     private const int MaximumAttempts = 8;
     private readonly Form dispatcher;
     private readonly Action<ClipboardImageSnapshot> selected;
+    private readonly Action<ClipboardTextSnapshot> textSelected;
     private readonly Action invalidated;
     private readonly Action<string> error;
     private readonly IClipboardImageSource source;
@@ -31,24 +32,29 @@ internal sealed class ClipboardImageMonitor : IDisposable
     private readonly System.Windows.Forms.Timer timer;
     private IDisposable listener;
     private ReadTicket pending;
-    private ClipboardImageSnapshot current;
+    private ClipboardDotSnapshot current;
     private uint observedSequence;
     private long retryAt;
     private int suppressions;
     private bool running, disposed, readInFlight;
+    internal bool ImagesEnabled { get; set; } = true;
 
     internal ClipboardImageMonitor(Form dispatcher, Action<ClipboardImageSnapshot> selected,
         Action invalidated, Action<string> error = null, Func<Point, bool> isDotPoint = null,
-        Func<Uri, CancellationToken, Task<(byte[] Png, ClipboardImageOriginal Original)>> loadLink = null)
-        : this(dispatcher, selected, invalidated, error, new SystemClipboardImageSource(), isDotPoint: isDotPoint, loadLink: loadLink) { }
+        Func<Uri, CancellationToken, Task<(byte[] Png, ClipboardImageOriginal Original)>> loadLink = null,
+        Action<ClipboardTextSnapshot> textSelected = null)
+        : this(dispatcher, selected, invalidated, error, new SystemClipboardImageSource(), isDotPoint: isDotPoint, loadLink: loadLink,
+            textSelected: textSelected) { }
 
     internal ClipboardImageMonitor(Form dispatcher, Action<ClipboardImageSnapshot> selected,
         Action invalidated, Action<string> error, IClipboardImageSource source,
         Func<Action, IDisposable> registerListener = null, Func<Point, bool> isDotPoint = null,
-        Func<Uri, CancellationToken, Task<(byte[] Png, ClipboardImageOriginal Original)>> loadLink = null)
+        Func<Uri, CancellationToken, Task<(byte[] Png, ClipboardImageOriginal Original)>> loadLink = null,
+        Action<ClipboardTextSnapshot> textSelected = null)
     {
         this.dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         this.selected = selected ?? throw new ArgumentNullException(nameof(selected));
+        this.textSelected = textSelected;
         this.invalidated = invalidated ?? throw new ArgumentNullException(nameof(invalidated));
         this.error = error;
         this.source = source ?? throw new ArgumentNullException(nameof(source));
@@ -105,7 +111,7 @@ internal sealed class ClipboardImageMonitor : IDisposable
         return new Suppression(this);
     }
 
-    internal bool TryConsume(ClipboardImageSnapshot snapshot)
+    internal bool TryConsume(ClipboardDotSnapshot snapshot)
     {
         RequireUiThread();
         var now = Environment.TickCount64;
@@ -162,17 +168,19 @@ internal sealed class ClipboardImageMonitor : IDisposable
 
     private async Task ReadAsync(ReadTicket ticket)
     {
-        var result = new TaskCompletionSource<(byte[] Png, Uri Link)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var result = new TaskCompletionSource<(byte[] Png, Uri Link, string Text)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var readLinks = ImagesEnabled && loadLink != null;
         var reader = new Thread(() =>
         {
             try
             {
                 if (source.SequenceNumber != ticket.Sequence || source.IsOwnedByCurrentProcess)
-                    result.TrySetResult((null, null));
+                    result.TrySetResult((null, null, null));
                 else
                 {
                     var pixels = source.ReadPng();
-                    result.TrySetResult((pixels, pixels == null && loadLink != null ? source.ReadImageLink() : null));
+                    result.TrySetResult((pixels, pixels == null && readLinks ? source.ReadImageLink() : null,
+                        pixels == null && textSelected != null ? source.ReadText() : null));
                 }
             }
             catch (Exception ex) { result.TrySetException(ex); }
@@ -181,13 +189,14 @@ internal sealed class ClipboardImageMonitor : IDisposable
         reader.Start();
         byte[] png = null;
         Uri link = null;
+        string copiedText = null;
         Exception failure = null;
-        try { (png, link) = await result.Task.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
+        try { (png, link, copiedText) = await result.Task.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
         catch (Exception ex) { failure = ex; }
-        Post(() => FinishRead(ticket, png, link, failure));
+        Post(() => FinishRead(ticket, png, link, copiedText, failure));
     }
 
-    private void FinishRead(ReadTicket ticket, byte[] png, Uri link, Exception failure)
+    private void FinishRead(ReadTicket ticket, byte[] png, Uri link, string copiedText, Exception failure)
     {
         readInFlight = false;
         if (disposed || !running) { ticket.Cancellation.Dispose(); return; }
@@ -202,37 +211,41 @@ internal sealed class ClipboardImageMonitor : IDisposable
             // Download outside the clipboard STA and its two-second read limit.
             // A newer normal image can be read immediately while this is cancelled.
             ticket.Resolving = true;
-            _ = ResolveLinkAsync(ticket, link);
+            _ = ResolveLinkAsync(ticket, link, copiedText);
             return;
         }
-        FinishImage(ticket, png, null, failure);
+        FinishMaterial(ticket, png, null, copiedText, failure);
     }
 
-    private async Task ResolveLinkAsync(ReadTicket ticket, Uri link)
+    private async Task ResolveLinkAsync(ReadTicket ticket, Uri link, string copiedText)
     {
         byte[] png = null; ClipboardImageOriginal original = null; Exception failure = null;
         try { (png, original) = await Task.Run(() => loadLink(link, ticket.Cancellation.Token)).ConfigureAwait(false); }
         catch (Exception ex) { failure = ex; }
-        Post(() => FinishImage(ticket, png, original, failure));
+        Post(() => FinishMaterial(ticket, png, original, copiedText, failure));
     }
 
-    private void FinishImage(ReadTicket ticket, byte[] png, ClipboardImageOriginal original, Exception failure)
+    private void FinishMaterial(ReadTicket ticket, byte[] png, ClipboardImageOriginal original, string copiedText, Exception failure)
     {
         ticket.Cancellation.Dispose();
         if (disposed || !running || !ReferenceEquals(ticket, pending)) return;
         if (suppressions != 0 || source.SequenceNumber != ticket.Sequence || source.IsOwnedByCurrentProcess)
         { pending = null; Invalidate(); return; }
         pending = null;
-        if (failure != null)
+        ClipboardDotSnapshot snapshot;
+        if (png is { Length: > 0 } && ImagesEnabled)
+            snapshot = new ClipboardImageSnapshot(ticket.Sequence, ticket.Anchor, ticket.ObservedAt, png, original);
+        else if (!string.IsNullOrWhiteSpace(copiedText))
+            snapshot = new ClipboardTextSnapshot(ticket.Sequence, ticket.Anchor, ticket.ObservedAt, copiedText);
+        else
         {
-            error?.Invoke("暂时无法读取剪贴板图片，请重新复制：" + failure.Message);
+            if (failure != null) error?.Invoke("暂时无法读取剪贴板，请重新复制：" + failure.Message);
             return;
         }
-        if (png == null || png.Length == 0) return;
-        var snapshot = new ClipboardImageSnapshot(ticket.Sequence, ticket.Anchor, ticket.ObservedAt, png, original);
         current = snapshot;
         display.Start(Environment.TickCount64);
-        selected(snapshot);
+        if (snapshot is ClipboardImageSnapshot image) selected(image);
+        else textSelected?.Invoke((ClipboardTextSnapshot)snapshot);
         if (ReferenceEquals(current, snapshot))
         {
             // Native window creation can itself take seconds. The user receives
@@ -338,10 +351,18 @@ internal interface IClipboardImageSource
     bool IsOwnedByCurrentProcess { get; }
     byte[] ReadPng();
     Uri ReadImageLink() => null;
+    string ReadText() => null;
 }
 
 internal sealed class SystemClipboardImageSource : IClipboardImageSource
 {
+    private static uint explicitUserSequence;
+    private static uint protectedSourcePid;
+
+    internal static void MarkUserCopy() => Volatile.Write(ref explicitUserSequence, GetClipboardSequenceNumber());
+    internal static void BeginProtectedCopy(uint sourcePid) => Volatile.Write(ref protectedSourcePid, sourcePid);
+    internal static void EndProtectedCopy() => Volatile.Write(ref protectedSourcePid, 0);
+
     public uint SequenceNumber => GetClipboardSequenceNumber();
     public Point CursorPosition => Cursor.Position;
     public bool IsOwnedByCurrentProcess
@@ -351,13 +372,23 @@ internal sealed class SystemClipboardImageSource : IClipboardImageSource
             var owner = GetClipboardOwner();
             if (owner == IntPtr.Zero) return false;
             GetWindowThreadProcessId(owner, out var pid);
-            return pid == Environment.ProcessId;
+            return pid == Volatile.Read(ref protectedSourcePid) ||
+                pid == Environment.ProcessId && GetClipboardSequenceNumber() != Volatile.Read(ref explicitUserSequence);
         }
     }
 
     public byte[] ReadPng()
         => EncodeDataObject(Clipboard.GetDataObject());
     public Uri ReadImageLink() => ClipboardImageLink.FromDataObject(Clipboard.GetDataObject());
+    public string ReadText() => DecodeText(Clipboard.GetDataObject());
+
+    internal static string DecodeText(IDataObject data)
+    {
+        if (data == null) return null;
+        var text = data.GetData(DataFormats.UnicodeText, true) as string ?? data.GetData(DataFormats.Text, true) as string;
+        if (!string.IsNullOrWhiteSpace(text)) return text;
+        return data.GetData(DataFormats.FileDrop, false) is string[] paths ? string.Join("\n", paths) : null;
+    }
 
     internal static byte[] EncodeDataObject(IDataObject data)
     {

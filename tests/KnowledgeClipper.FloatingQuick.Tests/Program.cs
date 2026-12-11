@@ -74,6 +74,27 @@ var failed = ExcerptCards.Create(material, new(), excerpts);
 await Reject(() => FloatingQuickImport.ExcerptAsync(failed, excerpts, unknownImporter), "uncertain excerpt must return to its saved normal preview");
 Check(ExcerptCards.Get(failed, excerpts, failed.Cards.Single().Id).ImportState == ImportState.Unknown, "unknown result and identity remain durable");
 
+var queueSettings = new LanguageSettings { DefaultToGraspMemoEdu = true,
+    RemNoteRootId = "ordinary-root", OriginalExcerptDocumentId = "custom-excerpts", OriginalExcerptDocumentTitle = "原文目标" };
+var imagePath = Path.Combine(root, "queue.png");
+var publicPng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=");
+File.WriteAllBytes(imagePath, publicPng);
+var publicImage = new ImageAsset(imagePath, ImageAsset.Hash(publicPng), "question", 1);
+foreach (var captured in new[] { material, material with { FrontImage = publicImage } })
+{
+    var queue = ExcerptCards.Create(captured, queueSettings, excerpts, pendingQueue: true);
+    await FloatingQuickImport.ExcerptAsync(queue, excerpts, importer);
+    var queued = ExcerptCards.Get(queue, excerpts, queue.Cards.Single().Id);
+    var plan = queued.ConfirmedRemNote!;
+    var card = plan.Cards.Single();
+    Check(ExportRouting.For(queued) == ExportDestination.RemNote && plan.RootTitle == "待处理队列" &&
+        plan.RootRemId == null && plan.DocumentPath.Length == 0 && plan.TargetDocumentId == null,
+        "the pending queue bypasses ordinary default destination, pinned root, excerpt target and date");
+    Check(card.Kind == "plain" && card.Back.Length == 0 && queued.Content == null &&
+        (captured.FrontImage == null ? card.Front.Single().Text == material.SelectedText :
+            card.Front.Single().Sha256 == publicImage.Sha256), "queue reuses plain text or exact image conversion without a model");
+}
+
 var studySettings = new LanguageSettings { ModeDestinations = new() { ["excerpt-manual"] = ExportDestination.GraspMemoEdu } };
 Check(GraspMemoEduExport.Site == "https://memoedu.github.io/GraspMemoEdu-Pages/", "desktop authorization opens the deployed GraspMemoEdu Pages site");
 var studySession = ExcerptCards.Create(material, studySettings, excerpts);

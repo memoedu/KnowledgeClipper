@@ -81,6 +81,21 @@ internal sealed class ImageDesktopFlow : IDisposable
         ImageEntryRouting.SetSingle(job, intent, quick); store.Save(job);
         if (quick) _ = RunQuickAsync(job); else Open(job);
     }
+
+    internal void QueueClipboardImage(byte[] png)
+    {
+        var artifact = StageClipboardImage(png);
+        var settings = Snapshot();
+        var job = store.Create([(artifact.sourcePath, "question")], MaterialKind.OriginalImages,
+            settings, Defaults, language.ModeOverrides);
+        ImageEntryRouting.SetSingle(job, "excerpt", true);
+        job.DestinationId = excerpt.StartPendingMaterial(ClipboardExcerptMaterial(job), settings, job.Id);
+        job.DestinationKind = "excerpt";
+        store.Save(job);
+    }
+
+    private static CaptureMaterial ClipboardExcerptMaterial(ImageMaterialJob job) =>
+        new("图片摘录", null, "unavailable", null, "剪贴板图片", 0, job.CreatedAt) { FrontImage = job.Questions.Single() };
     private readonly CancellationTokenSource lifetime = new();
     private async Task RunQuickAsync(ImageMaterialJob job)
     {
@@ -133,9 +148,7 @@ internal sealed class ImageDesktopFlow : IDisposable
         {
             // Single-image excerpts share the daily excerpt path with text;
             // image-original remains the explicit multi-image mode.
-            var material = new CaptureMaterial("图片摘录", null, "unavailable", null,
-                "剪贴板图片", 0, job.CreatedAt) { FrontImage = job.Questions.Single() };
-            job.DestinationId = excerpt.StartMaterial(material, job.Settings, job.Id, job.Quick);
+            job.DestinationId = excerpt.StartMaterial(ClipboardExcerptMaterial(job), job.Settings, job.Id, job.Quick);
             job.DestinationKind = "excerpt";
         }
         else

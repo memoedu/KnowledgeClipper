@@ -64,6 +64,7 @@ internal static partial class Program
         ScreenshotControllerChecks.Run(output, png, Check);
         DataObjectChecks(png, red);
         await SurfaceChecks(png);
+        await CopiedTextChecks(png);
         await MonitorChecks(png, red);
         await HoverMonitorChecks(png, red);
     }
@@ -73,6 +74,9 @@ internal static partial class Program
         Check(SystemClipboardImageSource.EncodeDataObject(null) == null, "empty clipboard data contains no image");
         var text = new DataObject(); text.SetText("public fixture");
         Check(SystemClipboardImageSource.EncodeDataObject(text) == null, "text clipboard data does not become an image");
+        Check(SystemClipboardImageSource.DecodeText(text) == "public fixture", "native Unicode text is read without a selection hook");
+        var files = new DataObject(); files.SetData(DataFormats.FileDrop, new[] { @"C:\public.txt", @"C:\another.txt" });
+        Check(SystemClipboardImageSource.DecodeText(files) == "C:\\public.txt\nC:\\another.txt", "File Explorer copies retain paths as text");
         var bitmap = new DataObject();
         using var picture = Bitmap(red);
         bitmap.SetData(DataFormats.Bitmap, picture);
@@ -92,8 +96,8 @@ internal static partial class Program
 
     private static async Task SurfaceChecks(byte[] png)
     {
-        var textCalls = new List<(SelectionSnapshot Selection, SelectionDotAction Action)>();
-        var imageCalls = new List<(ClipboardImageSnapshot Image, ClipboardImageDotAction Action)>();
+        var textCalls = new List<(SelectionSnapshot Selection, string Action)>();
+        var imageCalls = new List<(ClipboardImageSnapshot Image, string Action)>();
         using var dot = new LanguageSelectionDot((snapshot, action) => textCalls.Add((snapshot, action)));
         using var imageDot = LanguageSelectionDot.ForImages((snapshot, action) => imageCalls.Add((snapshot, action)));
         var screenIndex = 0;
@@ -105,18 +109,21 @@ internal static partial class Program
             var foreground = GetForegroundWindow();
             dot.ShowSelection(snapshot); await Task.Delay(70);
             var buttons = Buttons(dot);
-            Check(string.Join(" ", buttons.Select(b => b.Text)) == "读 卡 摘 问", "text surface order is 读 卡 摘 问 on display " + screenIndex);
-            Check(dot.ClientSize == new Size((int)Math.Round(88.0 * dot.DeviceDpi / 96), (int)Math.Round(23.0 * dot.DeviceDpi / 96)), "four text actions preserve height and diameter at actual DPI");
+            Check(string.Join(" ", buttons.Select(b => b.Text)) == "读 摘 稍", "text surface order is 读 摘 稍 on display " + screenIndex);
+            Check(buttons.All(button => button.Width == button.Height), "selection actions remain circular at actual DPI");
             var textGap = Math.Max(2, 2 * dot.DeviceDpi / 96);
             Check(area.Contains(dot.Bounds) && dot.Location == new Point(anchor.X + textGap, anchor.Y + textGap),
                 "text surface sits close to the lower right of the selection anchor");
             Check(GetForegroundWindow() == foreground, "text surface does not activate");
             foreach (var button in buttons) button.PerformClick();
-            Check(textCalls.TakeLast(4).Select(c => c.Action).SequenceEqual(new[] { SelectionDotAction.Read, SelectionDotAction.Question, SelectionDotAction.Excerpt, SelectionDotAction.Ask }) && textCalls.TakeLast(4).All(c => ReferenceEquals(c.Selection, snapshot)), "all text controls retain original selection and dispatch exact actions");
-            dot.ApplyQuickModes(true, true, true, true);
-            Check(Tip(dot, buttons[0]).Contains("默认语言卡") && Tip(dot, buttons[1]).Contains("一轮回答") && Tip(dot, buttons[2]).Contains("直接导入摘录原文"), "text quick tooltips describe each background action");
-            dot.ApplyQuickModes(false, false, false, false);
-            Check(Tip(dot, buttons[0]).Contains("是否朗读由设置决定") && Tip(dot, buttons[1]).Contains("继续问答") && Tip(dot, buttons[2]).Contains("原文并制卡"), "disabling shortcuts restores normal text tooltips");
+            Check(textCalls.TakeLast(3).Select(c => c.Action).SequenceEqual(new[] { "read", "excerpt", "later" }) &&
+                textCalls.TakeLast(3).All(c => ReferenceEquals(c.Selection, snapshot)), "all selection actions dispatch the frozen selection");
+            dot.Configure(null, true, true);
+            Check(Tip(dot, buttons[0]).Contains("默认语言卡") && Tip(dot, buttons[1]).Contains("直接导入摘录") &&
+                Tip(dot, buttons[2]).Contains("待处理队列"), "text tooltips describe the two shortcuts and the queue");
+            dot.Configure(null, false, false);
+            Check(Tip(dot, buttons[0]).Contains("是否朗读由设置决定") && Tip(dot, buttons[1]).Contains("打开摘录"),
+                "disabling shortcuts restores normal text tooltips");
             SaveSurface(dot, "text-" + screenIndex + ".png");
             dot.HideSelection();
             Check(!dot.Visible && dot.Selection == null, "text surface clears its stored selection when hidden");
@@ -124,23 +131,19 @@ internal static partial class Program
             var image = new ClipboardImageSnapshot(12, anchor, DateTimeOffset.UtcNow, png);
             imageDot.ShowImage(image); await Task.Delay(70);
             buttons = Buttons(imageDot);
-            Check(string.Join(" ", buttons.Select(b => b.Text)) == "图 读 卡 摘 问 识", "image surface shows 图 读 卡 摘 问 识 in order");
-            imageDot.ApplyQuickModes(true, true, true, true);
-            Check(Tip(imageDot, buttons[0]).Contains("多图模式") && !Tip(imageDot, buttons[0]).Contains("后台") &&
-                Tip(imageDot, buttons[1]).Contains("后台处理") && Tip(imageDot, buttons[2]).Contains("一轮回答") && Tip(imageDot, buttons[3]).Contains("后台摘录"),
-                "image shortcuts describe single-image processing while 图 always opens multi-image collection");
-            imageDot.ApplyQuickModes(false, false, false, false);
-            Check(Tip(imageDot, buttons[0]).Contains("多图模式") && Tip(imageDot, buttons[1]).Contains("语言学习") &&
-                Tip(imageDot, buttons[2]).Contains("提问") && Tip(imageDot, buttons[3]).Contains("摘录") && buttons.All(button => !Tip(imageDot, button).Contains("后台")),
-                "disabling image shortcuts restores normal language question and excerpt descriptions");
-            Check(Tip(imageDot, buttons[5]).Contains("框选这张图片"), "OCR describes its region selection");
-            Check(imageDot.ClientSize == new Size((int)Math.Round(132.0 * imageDot.DeviceDpi / 96), (int)Math.Round(23.0 * imageDot.DeviceDpi / 96)) && imageDot.Height == dot.Height,
-                "six image actions retain existing surface height at actual DPI");
+            Check(string.Join(" ", buttons.Select(b => b.Text)) == "摘 问 识 稍", "image surface shows 摘 问 识 稍 in order");
+            imageDot.Configure(null, true, true);
+            Check(Tip(imageDot, buttons[0]).Contains("后台") && Tip(imageDot, buttons[1]).Contains("API") &&
+                Tip(imageDot, buttons[2]).Contains("框选这张图片") && Tip(imageDot, buttons[3]).Contains("待处理队列"),
+                "image tooltips describe the four actions");
+            imageDot.Configure(null, false, false);
+            Check(Tip(imageDot, buttons[0]).Contains("打开摘录") && imageDot.Height == dot.Height,
+                "image excerpt keeps its normal preview and existing surface height");
             Check(buttons.All(button => button.Size == dot.Controls.OfType<Button>().First().Size) &&
                 buttons.Zip(buttons.Skip(1)).All(pair => pair.First.Right < pair.Second.Left),
                 "image actions retain text-button size without overlapping");
-            Check(buttons.Select(button => button.Name).SequenceEqual(new[] { "image", "read", "question", "excerpt", "ask", "ocr" }.Select(action => "knowledge-clipper.image.selection-dot." + action)),
-                "all six image controls expose distinct image action identifiers");
+            Check(buttons.Select(button => button.Name).SequenceEqual(new[] { "excerpt", "ask", "ocr", "later" }.Select(action => "knowledge-clipper.image.selection-dot." + action)),
+                "all four image controls expose distinct action identifiers");
             var gap = Math.Max(2, 2 * imageDot.DeviceDpi / 96);
             Check(area.Contains(imageDot.Bounds) && imageDot.Location == new Point(anchor.X + gap, anchor.Y + gap),
                 "image surface sits close to the lower right of the notification anchor");
@@ -151,8 +154,8 @@ internal static partial class Program
                 Check(button.Width == button.Height && button.Region.IsVisible(button.Width / 2, button.Height / 2) && !button.Region.IsVisible(0, 0), "image button " + button.Text + " uses the text surface's circular hit area");
                 button.PerformClick();
             }
-            Check(imageCalls.TakeLast(6).Select(c => c.Action).SequenceEqual(new[] { ClipboardImageDotAction.Image, ClipboardImageDotAction.Read, ClipboardImageDotAction.Question, ClipboardImageDotAction.Excerpt, ClipboardImageDotAction.Ask, ClipboardImageDotAction.Ocr }) &&
-                imageCalls.TakeLast(6).All(c => ReferenceEquals(c.Image, image)), "all six image actions dispatch the exact frozen image");
+            Check(imageCalls.TakeLast(4).Select(c => c.Action).SequenceEqual(new[] { "excerpt", "ask", "ocr", "later" }) &&
+                imageCalls.TakeLast(4).All(c => ReferenceEquals(c.Image, image)), "all image actions dispatch the exact frozen image");
             SaveSurface(imageDot, "image-" + screenIndex + ".png");
             foreach (var point in new[] { area.Location, new Point(area.Right - 1, area.Bottom - 1) })
             {
@@ -168,6 +171,42 @@ internal static partial class Program
             Check(imageCalls.Count == before, "hidden image controls cannot redispatch an old image");
             screenIndex++;
         }
+    }
+
+    private static async Task CopiedTextChecks(byte[] png)
+    {
+        using var owner = new Form(); _ = owner.Handle;
+        var source = new FakeSource(null);
+        var captured = new List<ClipboardTextSnapshot>();
+        var images = new List<ClipboardImageSnapshot>();
+        var clicks = 0;
+        using var dot = LanguageSelectionDot.ForCopiedText((snapshot, action) =>
+        {
+            Check(action == "later" && ReferenceEquals(snapshot, captured[^1]), "copy offers Later with the exact frozen text");
+            clicks++;
+        });
+        using var monitor = new ClipboardImageMonitor(owner, snapshot => images.Add(snapshot), dot.HideSelection, null, source,
+            textSelected: snapshot => { captured.Add(snapshot); dot.ShowClipboard(snapshot); });
+        monitor.Start();
+        var point = new Point(100, 100);
+        source.CopyText("一\n🙂", point);
+        Notify(monitor);
+        await Until(() => captured.Count == 1, "short Unicode copy triggers without a selection");
+        Check(captured[0].Text == "一\n🙂" && captured[0].Anchor == point && Buttons(dot).Length == 1,
+            "copied text captures line breaks and position and shows exactly one default button");
+        Buttons(dot).Single().PerformClick();
+        Check(clicks == 1 && monitor.TryConsume(captured[0]) && !monitor.TryConsume(captured[0]), "a copy snapshot is consumable once");
+        source.CopyText("stale", point); Notify(monitor);
+        await Until(() => captured.Count == 2, "second copy triggers independently");
+        source.Copy(png, point); Notify(monitor);
+        Check(!monitor.TryConsume(captured[1]), "image copy immediately invalidates stale copied text");
+        await Until(() => images.Count == 1, "image still uses the existing PNG path");
+        source.CopyText("after image", point); Notify(monitor);
+        Check(!monitor.TryConsume(images[0]), "text copy immediately invalidates stale image");
+        await Until(() => captured.Count == 3, "text copy following an image triggers normally");
+        dot.Configure([], false, false);
+        dot.ShowClipboard(captured[^1]);
+        Check(!dot.Visible, "copy layout with all actions disabled displays no window");
     }
 
     private static async Task MonitorChecks(byte[] png, byte[] red)
@@ -380,11 +419,14 @@ internal static partial class Program
         internal int ReadCount;
         internal Uri Link;
         internal int LinkReads;
+        private string text;
         internal readonly List<(int Thread, ApartmentState Apartment)> ReadThreads = new();
         public uint SequenceNumber { get { lock (gate) return sequence; } }
         public Point CursorPosition { get { lock (gate) return Cursor; } }
         public bool IsOwnedByCurrentProcess => Owned;
-        internal void Copy(byte[] value, Point point) { lock (gate) { png = value; Link = null; Cursor = point; sequence++; } }
+        internal void Copy(byte[] value, Point point) { lock (gate) { png = value; Link = null; text = null; Cursor = point; sequence++; } }
+        internal void CopyText(string value, Point point) { lock (gate) { png = null; Link = null; text = value; Cursor = point; sequence++; } }
+        public string ReadText() { lock (gate) return text; }
         internal void CopyLink(Uri uri, Point point) { lock (gate) { png = null; Link = uri; Cursor = point; sequence++; } }
         public Uri ReadImageLink() { Interlocked.Increment(ref LinkReads); lock (gate) return Link; }
         public byte[] ReadPng()

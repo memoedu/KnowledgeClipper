@@ -57,11 +57,11 @@ internal static class Program
 
     private static async Task RunAsync()
     {
-        var calls = new List<(SelectionSnapshot Selection, SelectionDotAction Action)>();
+        var calls = new List<(SelectionSnapshot Selection, string Action)>();
         using var dot = new LanguageSelectionDot((selection, action) => calls.Add((selection, action)));
         var left = (Button)dot.Controls.Find("knowledge-clipper.language.selection-dot.read", true).Single();
-        var question = (Button)dot.Controls.Find("knowledge-clipper.language.selection-dot.question", true).Single();
-        Check(dot.LeftAction == SelectionDotAction.Read && left.Text == "读" && question.Text == "卡" && dot.Controls.OfType<Button>().Single(b=>b.Name.EndsWith(".ask")).Text == "问", "defaults expose Read, Card and Ask");
+        var later = (Button)dot.Controls.Find("knowledge-clipper.language.selection-dot.later", true).Single();
+        Check(left.Text == "读" && later.Text == "稍" && dot.Controls.Count == 3, "selection defaults expose Read, Excerpt and Later");
         var screenIndex = 0;
         foreach (var screen in Screen.AllScreens)
         {
@@ -69,7 +69,7 @@ internal static class Program
             var anchor = new Point(area.Left + area.Width / 2, area.Top + area.Height / 2);
             var selection = new SelectionSnapshot("partial selection fixture", anchor.X, anchor.Y);
             var foreground = GetForegroundWindow();
-            dot.LeftAction = SelectionDotAction.Read;
+            dot.Configure(null, false, false);
             dot.ShowSelection(selection);
             await Task.Delay(120);
             Check(dot.Visible && screen.WorkingArea.Contains(dot.Bounds), "dot fits screen " + screenIndex);
@@ -77,7 +77,7 @@ internal static class Program
             Check(SendMessage(dot.Handle, 0x0021, IntPtr.Zero, IntPtr.Zero).ToInt64() == 3, "mouse activation stays nonactivating");
             Check(dot.Width > dot.Height * 1.7 && dot.Region.IsVisible(dot.Width / 2, dot.Height / 2) && !dot.Region.IsVisible(0, 0), "outer region is an elongated rounded capsule");
             Check(dot.ContainsScreenPoint(new Point(dot.Left + dot.Width / 2, dot.Top + dot.Height / 2)) && !dot.ContainsScreenPoint(new Point(dot.Right + 1, dot.Bottom + 1)), "published hit bounds contain only window rectangle");
-            foreach (var button in new[] { left, question })
+            foreach (var button in new[] { left, later })
             {
                 Check(button.Width == button.Height && button.Region != null && !button.Region.IsVisible(0, 0) && button.Region.IsVisible(button.Width / 2, button.Height / 2), button.Text + " button has circular hit region");
                 using var graphics = button.CreateGraphics();
@@ -86,16 +86,18 @@ internal static class Program
                 Check(textSize.Width < button.Width && textSize.Height < button.Height, button.Text + " glyph " + textSize + " fits " + button.Size + " circle at " + dot.DeviceDpi + " DPI (window " + dot.Size + ", font " + button.Font.SizeInPoints + "pt)");
                 Check(button.Font.Name == "宋体", button.Text + " uses installed serif font");
             }
-            Check(!left.Bounds.IntersectsWith(question.Bounds), "circular buttons do not overlap");
+            Check(!left.Bounds.IntersectsWith(later.Bounds), "circular buttons do not overlap");
             Screenshot(dot, "screen-" + screenIndex + "-" + dot.DeviceDpi + "dpi-read.png");
-            left.PerformClick(); question.PerformClick();
-            Check(calls.Count >= 2 && calls[^2].Action == SelectionDotAction.Read && calls[^1].Action == SelectionDotAction.Question && ReferenceEquals(calls[^1].Selection, selection) && ReferenceEquals(calls[^2].Selection, selection), "Read and Question forward original selection exactly once per click");
-            dot.LeftAction = SelectionDotAction.Excerpt;
-            await Task.Delay(30);
-            Check(left.Text == "摘", "Excerpt setting updates left label");
-            Screenshot(dot, "screen-" + screenIndex + "-" + dot.DeviceDpi + "dpi-excerpt.png");
-            left.PerformClick();
-            Check(calls[^1].Action == SelectionDotAction.Excerpt && ReferenceEquals(calls[^1].Selection, selection), "Excerpt forwards distinct non-read action");
+            left.PerformClick(); later.PerformClick();
+            Check(calls.Count >= 2 && calls[^2].Action == "read" && calls[^1].Action == "later" &&
+                calls.TakeLast(2).All(call => ReferenceEquals(call.Selection, selection)), "Read and Later forward original selection exactly once per click");
+            dot.Configure(["later", "excerpt"], false, false);
+            dot.ShowSelection(selection);
+            var reordered = dot.Controls.OfType<Button>().Where(button => button.Visible).OrderBy(button => button.Left).ToArray();
+            Check(reordered.Select(button => button.Text).SequenceEqual(new[] { "稍", "摘" }), "configuration disables Read and reorders the two remaining actions");
+            Screenshot(dot, "screen-" + screenIndex + "-" + dot.DeviceDpi + "dpi-reordered.png");
+            reordered[1].PerformClick();
+            Check(calls[^1].Action == "excerpt" && ReferenceEquals(calls[^1].Selection, selection), "reordered Excerpt dispatches its own action");
             displays.Add(new { screen = screen.DeviceName, dpi = dot.DeviceDpi, windowWidth = dot.Width, windowHeight = dot.Height, buttonWidth = left.Width, buttonHeight = left.Height, font = left.Font.Name, fontPoints = left.Font.SizeInPoints });
             foreach (var edge in new[] { area.Location, new Point(area.Right - 1, area.Bottom - 1) })
             {
@@ -106,7 +108,7 @@ internal static class Program
             dot.HideSelection();
             Check(!dot.Visible && dot.Selection == null && !dot.ContainsScreenPoint(anchor), "hide clears selection and hit snapshot");
             var beforeHiddenClick = calls.Count;
-            left.PerformClick(); question.PerformClick();
+            left.PerformClick(); later.PerformClick();
             Check(calls.Count == beforeHiddenClick, "hidden cleared selection cannot dispatch");
             screenIndex++;
         }

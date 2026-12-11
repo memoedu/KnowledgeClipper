@@ -264,6 +264,7 @@ internal sealed class LanguageDesktopCapture(string helper)
             if (input.UserInput) throw new InvalidOperationException("取词期间检测到新的输入，请重新选择。");
             if (readForeground() != sourceWindow) throw new InvalidOperationException("来源窗口已变化。");
             if (GetClipboardSequenceNumber() != saved.Sequence) throw new InvalidOperationException("剪贴板已更新，请重试取词。");
+            SystemClipboardImageSource.BeginProtectedCopy(sourcePid);
             if (!copySelection(sourceWindow)) throw new InvalidOperationException("无法取得本次选区。");
             for (var i = 0; i < 25; i++)
             {
@@ -280,7 +281,8 @@ internal sealed class LanguageDesktopCapture(string helper)
         }
         finally
         {
-            if (copied != 0 && !input.UserInput) saved.RestoreIfCurrent(ownerWindow, copied, sourcePid);
+            try { if (copied != 0 && !input.UserInput) saved.RestoreIfCurrent(ownerWindow, copied, sourcePid); }
+            finally { SystemClipboardImageSource.EndProtectedCopy(); }
         }
     }
 

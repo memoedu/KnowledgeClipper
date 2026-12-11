@@ -23,6 +23,7 @@ internal sealed partial class BoundClipperForm
     private LanguageSelectionDot selectionDot;
     private ClipboardImageMonitor clipboardImageMonitor;
     private LanguageSelectionDot clipboardImageDot;
+    private LanguageSelectionDot clipboardTextDot;
     private ToolStripMenuItem textDotItem, imageDotItem;
     private bool languageWindowShown;
     private LanguageSettingsForm languageSettingsForm;
@@ -76,12 +77,10 @@ internal sealed partial class BoundClipperForm
             languageFlow.HideMeaning();
             if (current)
             {
-                var route = FloatingWorkflow.Resolve((FloatingAction)action, false, languageFlow.Settings);
-                _ = route.Intent switch {
-                    "question" when route.SendOnce => languageFlow.StartQuickQuestionAsync(selection),
-                    "question" => languageFlow.StartQuestionAsync(selection, route.Quick),
-                    "excerpt" => excerptFlow.StartAsync(selection, route.Quick),
-                    "language" => languageFlow.StartLanguageAsync(selection, route.Quick),
+                _ = action switch {
+                    DesktopFloatingDots.Later => excerptFlow.StartPendingSelectionAsync(selection),
+                    DesktopFloatingDots.Excerpt => excerptFlow.StartAsync(selection, languageFlow.Settings.QuickExcerpt),
+                    DesktopFloatingDots.Read => languageFlow.StartLanguageAsync(selection, languageFlow.Settings.QuickLanguage),
                     _ => throw new InvalidOperationException("未知的文字浮点操作。")
                 };
             }
@@ -89,16 +88,24 @@ internal sealed partial class BoundClipperForm
         });
         selectionMonitor = new LanguageSelectionMonitor(this, Path.Combine(AppContext.BaseDirectory, "helpers", "selection.cjs"),
             point => selectionDot.ContainsScreenPoint(point),
-            selection => { selectionDot.ShowSelection(selection); languageFlow.PrepareSpeech(); }, () => selectionDot.HideSelection(),
+            selection =>
+            {
+                if (clipboardTextDot.Visible || clipboardImageDot.Visible) return;
+                selectionDot.ShowSelection(selection);
+                languageFlow.PrepareSpeech();
+            }, () => selectionDot.HideSelection(),
             message => SetStatus("自动选词未完成：" + message, Color.FromArgb(38, 90, 150), Color.FromArgb(238, 245, 255)));
         clipboardImageDot = LanguageSelectionDot.ForImages((snapshot, action) => _ = HandleClipboardImageAsync(snapshot, action));
+        clipboardTextDot = LanguageSelectionDot.ForCopiedText(HandleClipboardText);
         var imageLinks = new ClipboardImageLinkLoader(() => languageFlow.Settings.NodePath,
             Path.Combine(AppContext.BaseDirectory, "helpers", "render-svg.cjs"));
         clipboardImageMonitor = new ClipboardImageMonitor(this,
             snapshot => { selectionDot.HideSelection(); clipboardImageDot.ShowImage(snapshot); },
-            () => clipboardImageDot.HideImage(),
-            message => SetStatus("图片浮点未显示：" + message, Color.FromArgb(38, 90, 150), Color.FromArgb(238, 245, 255)),
-            isDotPoint: point => clipboardImageDot.ContainsScreenPoint(point), loadLink: imageLinks.LoadAsync);
+            () => { clipboardImageDot.HideImage(); clipboardTextDot.HideSelection(); },
+            message => SetStatus("复制浮点未显示：" + message, Color.FromArgb(38, 90, 150), Color.FromArgb(238, 245, 255)),
+            isDotPoint: point => clipboardImageDot.ContainsScreenPoint(point) || clipboardTextDot.ContainsScreenPoint(point),
+            loadLink: imageLinks.LoadAsync,
+            textSelected: snapshot => { selectionDot.HideSelection(); clipboardTextDot.ShowClipboard(snapshot); });
         textDotItem = new ToolStripMenuItem("文字浮点") { CheckOnClick = true, Name = "knowledge-clipper.desktop.menu.dot.text" };
         imageDotItem = new ToolStripMenuItem("图片浮点") { CheckOnClick = true, Name = "knowledge-clipper.desktop.menu.dot.image" };
         textDotItem.Click += (_, _) => languageFlow.SaveSettings(languageFlow.Settings with { GlobalSelection = textDotItem.Checked });
@@ -113,7 +120,7 @@ internal sealed partial class BoundClipperForm
         languageFlow.SettingsChanged += ApplyLanguageSettings;
         Shown += (_, _) => { languageWindowShown = true; ApplyGlobalSelectionSetting(); };
         ApplyLanguageSettings();
-        FormClosed += (_, _) => { UnbindExcerptDestinationHotkey(); if (excerptDestinationForm != null && !excerptDestinationForm.IsDisposed) excerptDestinationForm.Close(); clipboardImageMonitor.Dispose(); clipboardImageDot.Dispose(); selectionMonitor.Dispose(); selectionDot.Dispose(); historyFlow.Dispose(); imageFlow.Dispose(); languageFlow.Dispose(); excerptFlow.Dispose(); quickFeedbackPopup?.Dispose(); };
+        FormClosed += (_, _) => { UnbindExcerptDestinationHotkey(); if (excerptDestinationForm != null && !excerptDestinationForm.IsDisposed) excerptDestinationForm.Close(); clipboardImageMonitor.Dispose(); clipboardImageDot.Dispose(); clipboardTextDot.Dispose(); selectionMonitor.Dispose(); selectionDot.Dispose(); historyFlow.Dispose(); imageFlow.Dispose(); languageFlow.Dispose(); excerptFlow.Dispose(); quickFeedbackPopup?.Dispose(); };
         SetStatus("选中文字后点语言或摘录", Color.FromArgb(38, 90, 150), Color.FromArgb(238, 245, 255));
         BindOcrHotkey();
         _ = Task.Run(() => ImageOcrLauncher.CleanExpiredImages(config.WorkDirectory));
@@ -144,8 +151,9 @@ internal sealed partial class BoundClipperForm
         textDotItem.Checked = languageFlow.Settings.GlobalSelection;
         imageDotItem.Checked = languageFlow.Settings.ClipboardImageDotEnabled;
         var current = languageFlow.Settings;
-        selectionDot.ApplyQuickModes(current.QuickLanguage, current.QuickQuestion, current.QuickExcerpt, current.QuickScreenshot);
-        clipboardImageDot.ApplyQuickModes(current.QuickLanguage, current.QuickQuestion, current.QuickExcerpt, current.QuickScreenshot);
+        selectionDot.Configure(current.SelectedTextDots, current.QuickLanguage, current.QuickExcerpt);
+        clipboardTextDot.Configure(current.CopiedTextDots, current.QuickLanguage, current.QuickExcerpt);
+        clipboardImageDot.Configure(current.CopiedImageDots, current.QuickLanguage, current.QuickExcerpt);
         ApplyModeVisuals();
         if (languageWindowShown) ApplyGlobalSelectionSetting();
     }
@@ -198,6 +206,7 @@ internal sealed partial class BoundClipperForm
     {
         selectionDot.HideSelection();
         clipboardImageDot.HideImage();
+        clipboardTextDot.HideSelection();
         try
         {
             var dataRoot = config.WorkDirectory;
@@ -222,16 +231,39 @@ internal sealed partial class BoundClipperForm
 
     private void ApplyGlobalSelectionSetting()
     {
-        if (languageFlow.Settings.GlobalSelection) selectionMonitor.Start(languageFlow.Settings);
+        var settings = languageFlow.Settings;
+        if (settings.GlobalSelection && DesktopFloatingDots.Layout(FloatingDotTrigger.Selection, settings.SelectedTextDots).Length != 0)
+            selectionMonitor.Start(settings);
         else { selectionMonitor.Stop(); selectionDot.HideSelection(); }
-        if (languageFlow.Settings.ClipboardImageDotEnabled) clipboardImageMonitor.Start();
-        else { clipboardImageMonitor.Stop(); clipboardImageDot.HideImage(); }
+        clipboardImageMonitor.ImagesEnabled = settings.ClipboardImageDotEnabled &&
+            DesktopFloatingDots.Layout(FloatingDotTrigger.CopiedImage, settings.CopiedImageDots).Length != 0;
+        if (!clipboardImageMonitor.ImagesEnabled) clipboardImageDot.HideImage();
+        if (clipboardImageMonitor.ImagesEnabled || DesktopFloatingDots.Layout(FloatingDotTrigger.CopiedText, settings.CopiedTextDots).Length != 0)
+            clipboardImageMonitor.Start();
+        else clipboardImageMonitor.Stop();
     }
 
-    private async Task HandleClipboardImageAsync(ClipboardImageSnapshot snapshot, ClipboardImageDotAction action)
+    private void HandleClipboardText(ClipboardTextSnapshot snapshot, string action)
     {
         if (!clipboardImageMonitor.TryConsume(snapshot)) return;
-        if (action == ClipboardImageDotAction.Ocr)
+        try
+        {
+            var settings = languageFlow.Settings;
+            var material = new CaptureMaterial(snapshot.Text, null, "unavailable", null, "剪贴板文字", 0, snapshot.CapturedAt);
+            switch (action)
+            {
+                case DesktopFloatingDots.Later: excerptFlow.StartPendingMaterial(material, settings); break;
+                case DesktopFloatingDots.Excerpt: excerptFlow.StartMaterial(material, settings, quick: settings.QuickExcerpt); break;
+                case DesktopFloatingDots.Read: languageFlow.StartCopiedText(material); break;
+            }
+        }
+        catch (Exception ex) { ShowQuickFeedback("文字处理失败：" + ex.Message); }
+    }
+
+    private async Task HandleClipboardImageAsync(ClipboardImageSnapshot snapshot, string action)
+    {
+        if (!clipboardImageMonitor.TryConsume(snapshot)) return;
+        if (action == DesktopFloatingDots.Ocr)
         {
             await OpenRegionOcrAsync(snapshot);
             return;
@@ -241,26 +273,17 @@ internal sealed partial class BoundClipperForm
         {
             var png = snapshot.PngBytes.ToArray();
             if (snapshot.Original != null) await Task.Run(() => ClipboardImageLinkLoader.SaveOriginal(config.WorkDirectory, snapshot));
-            var route = FloatingWorkflow.Resolve((FloatingAction)action, true, languageFlow.Settings);
-            if (route.SendOnce) await languageFlow.StartQuestionInputAsync("", new[] { png }, true);
-            else if (!route.CollectImages) imageFlow.StartClipboardImage(png, route.Intent, route.Quick);
-            else
+            switch (action)
             {
-                if (busy) { SetStatus("正在截图，请完成当前采集后继续", Color.FromArgb(38, 90, 150), Color.FromArgb(238, 245, 255)); return; }
-                var state = controller.StartScreenshotFromImage(imageFlow.StageClipboardImage(png));
-                if (state.screenshotSession.active)
-                {
-                    EnsureScreenshotSession(); screenshotSession.UpdateState(state); screenshotSession.Show();
-                }
-                await PresentStateAsync("screenshot.clipboard-start", state);
+                case DesktopFloatingDots.Later: imageFlow.QueueClipboardImage(png); break;
+                case DesktopFloatingDots.Excerpt: imageFlow.StartClipboardImage(png, quick: languageFlow.Settings.QuickExcerpt); break;
+                case DesktopFloatingDots.Ask: await languageFlow.StartQuestionInputAsync("", new[] { png }, true); break;
             }
         }
         catch (Exception ex)
         {
             await PresentErrorAsync(ex.Message);
-            if (action == ClipboardImageDotAction.Excerpt && languageFlow.Settings.QuickExcerpt ||
-                action == ClipboardImageDotAction.Read && languageFlow.Settings.QuickLanguage ||
-                action == ClipboardImageDotAction.Question && languageFlow.Settings.QuickQuestion)
+            if (action == DesktopFloatingDots.Later || action == DesktopFloatingDots.Excerpt && languageFlow.Settings.QuickExcerpt)
                 ShowQuickFeedback("图片处理失败：" + ex.Message);
         }
     }

@@ -8,6 +8,8 @@ export const CLIPPER_SDK_CAPABILITY = 'knowledge-clipper.sdk.v1';
 export const CLIPPER_MEDIA_CAPABILITY = 'knowledge-clipper.media-finalize.v1';
 export const CLIPPER_SPACING_FINALIZE_CAPABILITY = 'knowledge-clipper.batch-spacing-finalize.v2';
 export const CLIPPER_PLAIN_STRUCTURE_CAPABILITY = 'knowledge-clipper.plain-structure.v3';
+const PENDING_QUEUE_ROOT = '待处理队列';
+const PENDING_QUEUE_CAPABILITY = 'knowledge-clipper.pending-queue.v1';
 const Part = z.object({
   kind: z.enum(['text', 'image', 'cloze', 'latex', 'mermaid']), text: z.string().max(200_000).optional(),
   uri: z.string().max(4000).optional(), sha256: z.string().regex(/^[0-9a-f]{64}$/i).optional(),
@@ -25,11 +27,15 @@ const Card = z.object({ key:z.string().min(1).max(200), kind:z.enum(['basic','pl
   backParents:z.array(z.number().int().min(-1)).max(200).optional(),
 }).strict();
 export const ClipPlanSchema = z.object({ schemaVersion:z.literal('knowledge-clipper.remnote.v1'),
-  sourceId:z.string().min(1).max(200), rootTitle:z.literal('零碎知识剪藏'), rootRemId:z.string().min(1).max(200).optional(),
-  documentPath:z.array(z.string().trim().min(1).max(200)).min(1).max(5),
+  sourceId:z.string().min(1).max(200), rootTitle:z.enum(['零碎知识剪藏', PENDING_QUEUE_ROOT]), rootRemId:z.string().min(1).max(200).optional(),
+  documentPath:z.array(z.string().trim().min(1).max(200)).max(5),
   targetDocumentId:z.string().min(1).max(200).optional(), cards:z.array(Card).min(1).max(1000),
   documentIds:z.array(z.string().min(1).max(200)).min(1).max(5).optional(),
 }).strict().superRefine((plan, ctx) => {
+  if (plan.rootTitle === PENDING_QUEUE_ROOT
+    ? plan.documentPath.length !== 0 || plan.documentIds || plan.targetDocumentId || plan.cards.some(card => card.kind !== 'plain')
+    : plan.documentPath.length === 0)
+    ctx.addIssue({code:'custom',message:'Invalid root Document route'});
   if (new Set(plan.cards.map(c => c.key)).size !== plan.cards.length) ctx.addIssue({code:'custom',message:'Duplicate card keys'});
   const dailyQuestion=plan.documentPath[0]==='零碎知识制卡'&&plan.documentPath.length===3&&plan.documentIds?.length===2&&
     plan.targetDocumentId===undefined&&/^(?:[1-9]|1[0-2])\.(?:[1-9]|[12]\d|3[01])$/.test(plan.documentPath[2]);
@@ -229,6 +235,7 @@ export function registerKnowledgeClipperHttp(app: Express, ws: WebSocketServer, 
       questionCompositionSupported:connected&&ws.hasBridgeCapability('knowledge-clipper.question-composition.v1'),
       mermaidSupported:connected&&ws.hasBridgeCapability('knowledge-clipper.mermaid.v1'),
       questionDailyDocumentsSupported:connected&&ws.hasBridgeCapability('knowledge-clipper.question-daily-documents.v1'),
+      pendingQueueSupported:connected&&ws.hasBridgeCapability(PENDING_QUEUE_CAPABILITY),
       identityAdoptSupported:connected&&ws.hasBridgeCapability('knowledge-clipper.identity-adopt.v1')});
   });
   router.post('/mermaid-render',async(req,res)=>{
@@ -271,6 +278,9 @@ export function registerKnowledgeClipperHttp(app: Express, ws: WebSocketServer, 
     const newSource=envelope?.success && envelope.data.newSource===true;
     const parsed = ClipPlanSchema.safeParse(envelope?.success ? envelope.data.plan : req.body);
     if (!parsed.success) { res.status(400).json({error:'Invalid export plan',details:parsed.error.issues}); return; }
+    if (parsed.data.rootTitle === PENDING_QUEUE_ROOT && !ws.hasBridgeCapability(PENDING_QUEUE_CAPABILITY)) {
+      res.status(503).json({error:'Update the KnowledgeClipper plugin for the pending queue'});return;
+    }
     if ((parsed.data.documentIds || parsed.data.cards.some(c=>c.backParents)) && !ws.hasBridgeCapability('knowledge-clipper.question-composition.v1')) {
       res.status(503).json({error:'Update the KnowledgeClipper plugin for question composition'});return;
     }

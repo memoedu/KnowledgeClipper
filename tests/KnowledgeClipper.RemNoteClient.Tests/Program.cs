@@ -118,6 +118,22 @@ await TestSync("legacy readback without spacing metadata remains valid without a
     Verify(basicPlan, Fixtures.Basic(), receipt);
     Assert(!receipt.Evidence.TryGetProperty("batchSeparator", out _), "Legacy receipt was retroactively changed.");
 });
+await TestSync("queue readback requires a top-level Document and its original blank sibling", () =>
+{
+    var plan = Fixtures.PlainPlan() with { RootTitle = ExportRouting.PendingQueueRoot, RootRemId = null, DocumentPath = [] };
+    var value = Fixtures.WithSeparator(Fixtures.Plain());
+    value["rootRemId"] = value["documentRemId"]!.GetValue<string>();
+    value["directoryNodes"] = new JsonArray(new JsonObject {
+        ["remId"] = value["rootRemId"]!.GetValue<string>(), ["parentId"] = null, ["isDocument"] = true,
+        ["text"] = new JsonArray(ExportRouting.PendingQueueRoot)
+    });
+    var receipt = Verify(plan, value);
+    Assert(receipt.RootRemId == receipt.DocumentRemId && receipt.CardIds.Length == 0, "Queue was not verified as plain root children.");
+    var nested = value.DeepClone(); nested["directoryNodes"]![0]!["parentId"] = "other-document";
+    Reject(() => Verify(plan, nested));
+    value.AsObject().Remove("batchSeparator");
+    Reject(() => Verify(plan, value));
+});
 await TestSync("SDK empty string representations remain empty sibling nodes", () =>
 {
     var value = Fixtures.WithSeparator(Fixtures.Basic());

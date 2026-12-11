@@ -56,8 +56,13 @@ public static class ExportRouting
             // Older confirmed drafts have no destination metadata and always belong to Anki.
             if (Frozen(draft)) return ExportDestination.Anki;
         }
-        return ForMode(draft.Settings, Definition(draft, questionView));
+        return !questionView && PendingQueue(draft) ? ExportDestination.RemNote : ForMode(draft.Settings, Definition(draft, questionView));
     }
+
+    public const string PendingQueueRoot = "待处理队列";
+    internal static readonly ModeSnapshot PendingQueueMode =
+        new(new("excerpt-pending-queue", PendingQueueRoot, true, "", "", "", "excerpt", RequiresContext: false), "", "");
+    private static bool PendingQueue(ClipDraft draft) => draft.ModeId == PendingQueueMode.Definition.Id;
 
     private static ModeDefinition Definition(ClipDraft draft, bool questionView)
     {
@@ -93,12 +98,13 @@ public static class ExportRouting
         if (destination == ExportDestination.Anki) return "Anki · " + DeckRouting.Describe(draft, questionView);
         if (destination == ExportDestination.GraspMemoEdu) return "GraspMemoEdu · 个人自由学习";
         var plan = questionView ? null : draft.ConfirmedRemNote;
-        return "RemNote · " + string.Join(" / ", new[] { plan?.RootTitle ?? draft.Settings.RemNoteRootTitle }
+        return "RemNote · " + string.Join(" / ", new[] { plan?.RootTitle ?? (!questionView && PendingQueue(draft) ? PendingQueueRoot : draft.Settings.RemNoteRootTitle) }
             .Concat(plan?.DocumentPath ?? NewDocumentPath(draft, questionView)));
     }
 
     // Resolve the local day only while building a new plan. Confirmed plans retain their original path.
     private static string[] NewDocumentPath(ClipDraft draft, bool questionView = false) =>
+        !questionView && PendingQueue(draft) ? [] :
         !questionView && draft.IsOriginalExcerpt && draft.Settings.OriginalExcerptDocumentId != null
             ? ["摘录", draft.Settings.OriginalExcerptDocumentTitle!]
             : [.. DocumentPath(draft, questionView), DateTime.Today.ToString("M.d", CultureInfo.InvariantCulture)];
@@ -130,10 +136,16 @@ public static class ExportRouting
             return new(draft.ConfirmedNote, existing, draft.ConfirmedRemNote) { Study = draft.ConfirmedStudy };
         }
         var destination = forced ?? For(draft);
+        var pending = PendingQueue(draft);
+        if (pending && destination != ExportDestination.RemNote)
+            throw new InvalidDataException("待处理队列只能导入 RemNote。");
         var plan = destination == ExportDestination.RemNote
-            ? new RemNoteExportPlan("knowledgeclipper." + draft.Id, draft.Settings.RemNoteRootTitle, draft.Settings.RemNoteRootId,
+            ? new RemNoteExportPlan("knowledgeclipper." + draft.Id, pending ? PendingQueueRoot : draft.Settings.RemNoteRootTitle,
+                pending ? null : draft.Settings.RemNoteRootId,
                 NewDocumentPath(draft), composition == null ? RemNoteCardConversion.Convert(note) : [composition])
-                { TargetDocumentId = draft.IsOriginalExcerpt ? draft.Settings.OriginalExcerptDocumentId : null } : null;
+                { TargetDocumentId = !pending && draft.IsOriginalExcerpt ? draft.Settings.OriginalExcerptDocumentId : null } : null;
+        if (pending && plan!.Cards.Any(card => card.Kind != "plain"))
+            throw new InvalidDataException("待处理队列只保存原文或图片。");
         if (plan != null && Definition(draft, false).OutputKind == "question" && draft.QuestionTarget is { } target)
         {
             if (string.IsNullOrWhiteSpace(target.RootId) || string.IsNullOrWhiteSpace(target.BaseId) || string.IsNullOrWhiteSpace(target.DocumentId))

@@ -111,6 +111,9 @@ public sealed record LanguageSettings
     public bool GlobalSelection { get; init; }
     public bool SelectionLeftExcerpt { get; init; }
     public bool ClipboardImageDotEnabled { get; init; } = true;
+    public string[]? SelectedTextDots { get; init; }
+    public string[]? CopiedTextDots { get; init; }
+    public string[]? CopiedImageDots { get; init; }
     public bool QuickLanguage { get; init; } = true;
     public bool QuickQuestion { get; init; }
     public bool QuickExcerpt { get; init; } = true;

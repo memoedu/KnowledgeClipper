@@ -8,6 +8,7 @@ export const KNOWLEDGE_CLIPPER_SPACING_CAPABILITY = 'knowledge-clipper.batch-spa
 export const KNOWLEDGE_CLIPPER_SPACING_FINALIZE_CAPABILITY = 'knowledge-clipper.batch-spacing-finalize.v2';
 export const KNOWLEDGE_CLIPPER_PLAIN_STRUCTURE_CAPABILITY = 'knowledge-clipper.plain-structure.v3';
 export const KNOWLEDGE_CLIPPER_SCHEMA = 'knowledge-clipper.remnote.v1';
+const PENDING_QUEUE_ROOT = '待处理队列';
 
 export interface ClipPart {
   kind: 'text' | 'image' | 'cloze' | 'latex' | 'mermaid';
@@ -94,14 +95,18 @@ export function clipStructureSnapshot(result: Readback): Readback[] {
 export function validateClipPlan(value: unknown): ClipPlan {
   const p = value as ClipPlan;
   if (!p || p.schemaVersion !== KNOWLEDGE_CLIPPER_SCHEMA || typeof p.sourceId !== 'string' ||
-      !p.sourceId.trim() || p.sourceId.length > 200 || p.rootTitle !== '零碎知识剪藏' ||
-      !Array.isArray(p.documentPath) || !p.documentPath.length || p.documentPath.length > 5 ||
+      !p.sourceId.trim() || p.sourceId.length > 200 || !['零碎知识剪藏', PENDING_QUEUE_ROOT].includes(p.rootTitle) ||
+      !Array.isArray(p.documentPath) || p.documentPath.length > 5 ||
       p.documentPath.some(x => typeof x !== 'string' || !x.trim() || x.length > 200) ||
       (p.targetDocumentId !== undefined && (typeof p.targetDocumentId !== 'string' || !p.targetDocumentId ||
         p.targetDocumentId.length > 200 || p.documentPath.length !== 2 || !['摘录','零碎知识制卡'].includes(p.documentPath[0]))) ||
       !Array.isArray(p.cards) || !p.cards.length || p.cards.length > 1000) {
     throw new Error('Invalid KnowledgeClipper export plan');
   }
+  if (p.rootTitle === PENDING_QUEUE_ROOT
+    ? p.documentPath.length !== 0 || p.documentIds !== undefined || p.targetDocumentId !== undefined ||
+      p.cards.some(card => card?.kind !== 'plain')
+    : p.documentPath.length === 0) throw new Error('Invalid root Document route');
   const keys = new Set<string>();
   const dailyQuestion = p.documentPath[0] === '零碎知识制卡' && p.documentPath.length === 3 &&
     Array.isArray(p.documentIds) && p.documentIds.length === 2 && p.targetDocumentId === undefined &&

@@ -3,7 +3,7 @@ import express from 'express';
 import {createServer} from 'node:http';
 import {WebSocket} from 'ws';
 import {PluginTransport} from '../src/transport.js';
-import {registerKnowledgeClipperHttp} from '../src/knowledge-clipper-http.js';
+import {ClipPlanSchema,registerKnowledgeClipperHttp} from '../src/knowledge-clipper-http.js';
 const hello={type:'hello',protocol:'knowledge-clipper.transport.v1',pluginId:'knowledge-clipper',capabilities:['knowledge-clipper.sdk.v1']};
 const plan={schemaVersion:'knowledge-clipper.remnote.v1',sourceId:'new',rootTitle:'零碎知识剪藏',documentPath:['摘录'],cards:[{key:'one',kind:'plain',front:[{kind:'text',text:'test'}],back:[]}]};
 const headers={'Content-Type':'application/json','X-KnowledgeClipper-Protocol':'1'};
@@ -47,6 +47,14 @@ describe('standalone SDK transport',()=>{
  });
 });
 describe('standalone HTTP boundaries',()=>{
+ it('allows only plain direct children of the pending queue root',()=>{
+  const queue={...plan,rootTitle:'待处理队列',documentPath:[]};
+  expect(ClipPlanSchema.safeParse(queue).success).toBe(true);
+  expect(ClipPlanSchema.safeParse({...queue,documentPath:['12.11']}).success).toBe(false);
+  expect(ClipPlanSchema.safeParse({...queue,rootTitle:'任意目录'}).success).toBe(false);
+  expect(ClipPlanSchema.safeParse({...queue,rootTitle:plan.rootTitle}).success).toBe(false);
+  expect(ClipPlanSchema.safeParse({...queue,cards:[{...queue.cards[0],kind:'basic'}]}).success).toBe(false);
+ });
  it('keeps readback pure, newSource explicit, migration separate and browser calls denied',async()=>{
   const calls:{action:string,payload:any}[]=[];const transport={isConnected:()=>true,hasBridgeCapability:()=>true,sendRequest:async(action:string,payload:any)=>{calls.push({action,payload});return {cards:[]};}};
   const app=express();const server=createServer(app);await new Promise<void>(done=>server.listen(0,'127.0.0.1',done));const port=(server.address() as any).port;registerKnowledgeClipperHttp(app,transport,port,[]);

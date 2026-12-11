@@ -21,6 +21,7 @@ internal sealed class ExcerptDesktopFlow : IDisposable
     private readonly HttpClient http = new() { Timeout = Timeout.InfiniteTimeSpan };
     private readonly List<ExcerptDraftForm> forms = new();
     private readonly Dictionary<string, ExcerptSession> quickSessions = new();
+    private readonly SemaphoreSlim pendingQueueGate = new(1, 1);
     private LanguageSettings settings;
     private Form history;
     private bool capturing;
@@ -37,7 +38,10 @@ internal sealed class ExcerptDesktopFlow : IDisposable
     { this.owner = owner; this.dataRoot = dataRoot; this.settings = settings; this.status = status; store = new(dataRoot); }
 
     internal void UpdateSettings(LanguageSettings value) => settings = value;
-    internal async Task StartAsync(SelectionSnapshot selection = null, bool quick = false)
+    internal Task StartAsync(SelectionSnapshot selection = null, bool quick = false) => StartSelectionAsync(selection, quick, false);
+    internal Task StartPendingSelectionAsync(SelectionSnapshot selection) => StartSelectionAsync(selection, true, true);
+
+    private async Task StartSelectionAsync(SelectionSnapshot selection, bool quick, bool pendingQueue)
     {
         if (capturing) return;
         capturing = true;
@@ -47,8 +51,8 @@ internal sealed class ExcerptDesktopFlow : IDisposable
             status("正在取得摘录原文…");
             var material = await capture.CapturePlainTextAsync(snapshot, selection);
             capturing = false;
-            var session = ExcerptCards.Create(material, snapshot, store);
-            if (quick) _ = CompleteQuickAsync(session);
+            var session = ExcerptCards.Create(material, snapshot, store, pendingQueue);
+            if (quick) _ = pendingQueue ? CompletePendingAsync(session) : CompleteQuickAsync(session);
             else { Open(session); status("摘录原文已就绪，可直接导入或继续制卡"); }
         }
         catch (Exception ex)
@@ -74,14 +78,16 @@ internal sealed class ExcerptDesktopFlow : IDisposable
         catch (Exception ex) { status("摘录未提交：" + ex.Message); return Task.FromResult(false); }
     }
     internal string StartMaterial(CaptureMaterial material, LanguageSettings snapshot, string imageId = null, bool quick = false)
+        => StartExcerpt(material, snapshot, imageId, quick, false);
+
+    internal string StartPendingMaterial(CaptureMaterial material, LanguageSettings snapshot, string imageId = null)
+        => StartExcerpt(material, snapshot, imageId, true, true);
+
+    private string StartExcerpt(CaptureMaterial material, LanguageSettings snapshot, string imageId, bool quick, bool pendingQueue)
     {
-        material.Validate();
-        material = ExcerptTextCleanup.Clean(material);
-        var session = new ExcerptSession { Original = material, Settings = snapshot, ManualFront = material.SelectedText, ImageMaterialId = imageId };
-        var fields = new ExcerptFields(material.FrontImage == null ? material.SelectedText : "", "")
-        { FrontImages = material.FrontImage == null ? [] : [material.FrontImage] };
-        ExcerptCards.Add(session, store, fields, material.FrontImage == null ? "原文" : "图片摘录", originalExcerpt: true);
-        if (quick) _ = CompleteQuickAsync(session); else Open(session);
+        var session = ExcerptCards.Create(material, snapshot, store, pendingQueue, imageId);
+        if (quick) _ = pendingQueue ? CompletePendingAsync(session) : CompleteQuickAsync(session);
+        else Open(session);
         return session.Id;
     }
     internal string StartImages(ImageMaterialJob job, ExcerptFields fields, ModeSnapshot mode, bool quick = false)
@@ -94,15 +100,26 @@ internal sealed class ExcerptDesktopFlow : IDisposable
         if (quick) _ = CompleteQuickAsync(session); else Open(session);
         return session.Id;
     }
-    private async Task CompleteQuickAsync(ExcerptSession session)
+    private Task CompleteQuickAsync(ExcerptSession session) => ImportQuickAsync(session, false);
+    private Task CompletePendingAsync(ExcerptSession session) => ImportQuickAsync(session, true);
+
+    private async Task ImportQuickAsync(ExcerptSession session, bool pending)
     {
         quickSessions[session.Id] = session;
+        var ct = lifetime.Token;
+        var enteredQueue = false;
         try
         {
+            if (pending)
+            {
+                await pendingQueueGate.WaitAsync(ct);
+                enteredQueue = true;
+            }
             using var request = new HttpClient { Timeout = TimeSpan.FromSeconds(180) };
-            await FloatingQuickImport.ExcerptAsync(session, store, LanguageGraspMemoEdu.Router(request, dataRoot), lifetime.Token);
+            await FloatingQuickImport.ExcerptAsync(session, store, LanguageGraspMemoEdu.Router(request, dataRoot), ct);
             status("快捷摘录已完成 · " + ExportRouting.ResultSummary(ExcerptCards.Get(session, store, session.Cards[0].Id)));
-            ReportQuickFeedback("摘录成功 · " + ExportRouting.ResultSummary(ExcerptCards.Get(session, store, session.Cards[0].Id)));
+            ReportQuickFeedback(pending ? "已加入待处理队列" :
+                "摘录成功 · " + ExportRouting.ResultSummary(ExcerptCards.Get(session, store, session.Cards[0].Id)));
         }
         catch (AnkiPendingException)
         {
@@ -120,6 +137,7 @@ internal sealed class ExcerptDesktopFlow : IDisposable
         }
         finally
         {
+            if (enteredQueue) pendingQueueGate.Release();
             quickSessions.Remove(session.Id);
             if (!owner.IsDisposed) SessionChanged?.Invoke(session);
         }

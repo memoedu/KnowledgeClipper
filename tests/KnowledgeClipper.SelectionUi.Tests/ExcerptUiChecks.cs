@@ -108,8 +108,8 @@ internal static class ExcerptUiChecks
         var dot = (Form)Get(main, "selectionDot")!; dot.Show();
         var read = Find<Button>(dot, "knowledge-clipper.language.selection-dot.read");
         var excerpt = Find<Button>(dot, "knowledge-clipper.language.selection-dot.excerpt");
-        var question = Find<Button>(dot, "knowledge-clipper.language.selection-dot.question");
-        Check(read.Text == "读" && excerpt.Text == "摘" && question.Text == "问" && !read.Bounds.IntersectsWith(excerpt.Bounds) && !excerpt.Bounds.IntersectsWith(question.Bounds), "floating dot keeps three separate compact actions");
+        var later = Find<Button>(dot, "knowledge-clipper.language.selection-dot.later");
+        Check(read.Text == "读" && excerpt.Text == "摘" && later.Text == "稍" && !read.Bounds.IntersectsWith(excerpt.Bounds) && !excerpt.Bounds.IntersectsWith(later.Bounds), "floating dot keeps three separate compact actions");
         using (var picture = new Bitmap(dot.Width, dot.Height)) { dot.DrawToBitmap(picture, dot.ClientRectangle); picture.Save(Path.Combine(Path.GetDirectoryName(receipt)!, "excerpt-dot.png")); }
         ((IDisposable)Get(main, "imageFlow")!).Dispose(); ((IDisposable)flow).Dispose(); ((IDisposable)Get(main, "excerptFlow")!).Dispose(); dot.Dispose(); ((IDisposable)Get(main, "selectionMonitor")!).Dispose();
         form.Close();

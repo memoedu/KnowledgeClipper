@@ -1,15 +1,39 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
 using KnowledgeClipper.Workflow;
 
 namespace KnowledgeClipper;
 
-internal enum SelectionDotAction { Read = (int)FloatingAction.Read, Excerpt = (int)FloatingAction.Excerpt, Question = (int)FloatingAction.Card, Ask = (int)FloatingAction.Ask }
-internal enum ClipboardImageDotAction { Image = (int)FloatingAction.Image, Excerpt = (int)FloatingAction.Excerpt, Read = (int)FloatingAction.Read, Question = (int)FloatingAction.Card, Ask = (int)FloatingAction.Ask, Ocr = -1 }
+internal enum FloatingDotTrigger { Selection, CopiedText, CopiedImage }
+
+internal static class DesktopFloatingDots
+{
+    internal const string Read = "read", Excerpt = "excerpt", Later = "later", Ask = "ask", Ocr = "ocr";
+    private static readonly string[] TextActions = [Read, Excerpt, Later];
+    private static readonly string[] ImageActions = [Excerpt, Ask, Ocr, Later];
+
+    internal static IReadOnlyList<string> Available(FloatingDotTrigger trigger) =>
+        trigger == FloatingDotTrigger.CopiedImage ? ImageActions : TextActions;
+
+    internal static string[] Layout(FloatingDotTrigger trigger, string[] configured)
+    {
+        var available = Available(trigger);
+        IReadOnlyList<string> chosen = configured ?? (trigger == FloatingDotTrigger.CopiedText ? [Later] : available.ToArray());
+        return chosen.Where(available.Contains).Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    internal static string Label(string action) => action switch
+    {
+        Read => "读", Excerpt => "摘", Later => "稍", Ask => "问", Ocr => "识",
+        _ => throw new ArgumentOutOfRangeException(nameof(action))
+    };
+}
 
 // Both floating surfaces keep their snapshot while hovered. Only uninterrupted
 // time outside the surface counts towards expiry; a new snapshot starts fresh.
@@ -40,19 +64,29 @@ internal sealed class ClipboardImageOriginal
     { SourceUrl = sourceUrl; MediaType = mediaType; this.bytes = (byte[])bytes.Clone(); }
 }
 
-internal sealed class ClipboardImageSnapshot
+internal abstract class ClipboardDotSnapshot(uint sequenceNumber, Point anchor, DateTimeOffset capturedAt)
+{
+    internal uint SequenceNumber { get; } = sequenceNumber;
+    internal Point Anchor { get; } = anchor;
+    internal DateTimeOffset CapturedAt { get; } = capturedAt;
+}
+
+internal sealed class ClipboardTextSnapshot(uint sequenceNumber, Point anchor, DateTimeOffset capturedAt, string text)
+    : ClipboardDotSnapshot(sequenceNumber, anchor, capturedAt)
+{
+    internal string Text { get; } = text;
+}
+
+internal sealed class ClipboardImageSnapshot : ClipboardDotSnapshot
 {
     private readonly byte[] png;
-    internal uint SequenceNumber { get; }
-    internal Point Anchor { get; }
-    internal DateTimeOffset CapturedAt { get; }
     internal ReadOnlyMemory<byte> PngBytes => png;
     internal ClipboardImageOriginal Original { get; }
 
     internal ClipboardImageSnapshot(uint sequenceNumber, Point anchor, DateTimeOffset capturedAt, byte[] png, ClipboardImageOriginal original = null)
+        : base(sequenceNumber, anchor, capturedAt)
     {
         if (png == null || png.Length == 0) throw new ArgumentException("图片内容为空。", nameof(png));
-        SequenceNumber = sequenceNumber; Anchor = anchor; CapturedAt = capturedAt;
         this.png = (byte[])png.Clone();
         Original = original;
     }
@@ -63,151 +97,117 @@ internal sealed class ClipboardImageSnapshot
 internal sealed class LanguageSelectionDot : Form
 {
     private readonly ToolTip tip = new();
-    private readonly Button left;
-    private readonly Button read;
-    private readonly Button question;
-    private readonly Button excerpt;
-    private readonly Button ask;
-    private readonly Button ocr;
-    private readonly bool imageMode;
-    private SelectionDotAction leftAction;
+    private readonly Dictionary<string, Button> buttons = new(StringComparer.Ordinal);
+    private readonly FloatingDotTrigger trigger;
+    private string[] layout = [];
     private sealed record HitArea(Rectangle Bounds);
     private HitArea hitArea;
     internal SelectionSnapshot Selection { get; private set; }
-    internal ClipboardImageSnapshot ImageSelection { get; private set; }
+    internal ClipboardImageSnapshot ImageSelection => ClipboardSelection as ClipboardImageSnapshot;
+    internal ClipboardDotSnapshot ClipboardSelection { get; private set; }
     internal bool ContainsScreenPoint(Point point) => Volatile.Read(ref hitArea)?.Bounds.Contains(point) == true;
 
-    internal SelectionDotAction LeftAction
+    internal LanguageSelectionDot(Action<SelectionSnapshot, string> invoke)
+        : this(FloatingDotTrigger.Selection, (dot, action) => { if (dot.Selection is { } selection) invoke(selection, action); }) { }
+
+    internal static LanguageSelectionDot ForImages(Action<ClipboardImageSnapshot, string> invoke) =>
+        new(FloatingDotTrigger.CopiedImage, (dot, action) => { if (dot.ImageSelection is { } image) invoke(image, action); });
+
+    internal static LanguageSelectionDot ForCopiedText(Action<ClipboardTextSnapshot, string> invoke) =>
+        new(FloatingDotTrigger.CopiedText, (dot, action) => { if (dot.ClipboardSelection is ClipboardTextSnapshot text) invoke(text, action); });
+
+    private LanguageSelectionDot(FloatingDotTrigger trigger, Action<LanguageSelectionDot, string> invoke)
     {
-        get => leftAction;
-        set
+        this.trigger = trigger;
+        Name = AccessibleName = trigger switch
         {
-            if (imageMode) throw new InvalidOperationException("图片浮点不使用文字操作。");
-            if (value is not (SelectionDotAction.Read or SelectionDotAction.Excerpt))
-                throw new ArgumentOutOfRangeException(nameof(value));
-            leftAction = value;
-            left.Text = value == SelectionDotAction.Read ? FloatingWorkflow.Read.Label : FloatingWorkflow.Excerpt.Label;
-            tip.SetToolTip(left, value == SelectionDotAction.Read ? "语言学习（是否朗读由设置决定）" : "摘录本次选区");
-        }
-    }
-
-    internal LanguageSelectionDot(Action<SelectionSnapshot> read)
-        : this((selection, _) => read(selection)) { }
-
-    internal LanguageSelectionDot(Action<SelectionSnapshot, SelectionDotAction> invoke)
-        : this(invoke, null) { }
-
-    internal static LanguageSelectionDot ForImages(Action<ClipboardImageSnapshot, ClipboardImageDotAction> invoke)
-        => new(null, invoke ?? throw new ArgumentNullException(nameof(invoke)));
-
-    private LanguageSelectionDot(Action<SelectionSnapshot, SelectionDotAction> invoke,
-        Action<ClipboardImageSnapshot, ClipboardImageDotAction> imageInvoke)
-    {
-        imageMode = imageInvoke != null;
-        Name = AccessibleName = imageMode ? "knowledge-clipper.image.selection-dot" : "knowledge-clipper.language.selection-dot";
-        Text = imageMode ? "图片操作" : "选词操作";
+            FloatingDotTrigger.CopiedImage => "knowledge-clipper.image.selection-dot",
+            FloatingDotTrigger.CopiedText => "knowledge-clipper.text.clipboard-dot",
+            _ => "knowledge-clipper.language.selection-dot"
+        };
+        Text = trigger == FloatingDotTrigger.CopiedImage ? "图片操作" : "文字操作";
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true;
         StartPosition = FormStartPosition.Manual;
-        // This tiny custom surface owns all pixel bounds; use a single DPI
-        // conversion instead of mixing WinForms autoscaling with manual layout.
         AutoScaleMode = AutoScaleMode.None;
         BackColor = Color.FromArgb(231, 237, 245);
-        ClientSize = new Size(imageMode ? 132 : 88, 23);
-        left = new CircleButton(imageMode ? FloatingWorkflow.Image.Label : FloatingWorkflow.Read.Label, imageMode ? "image" : "read", Name + ".");
-        read = imageMode ? new CircleButton(FloatingWorkflow.Read.Label, "read", Name + ".") : null;
-        excerpt = new CircleButton(FloatingWorkflow.Excerpt.Label, "excerpt", Name + ".");
-        question = new CircleButton(FloatingWorkflow.Card.Label, "question", Name + ".");
-        ask = new CircleButton(FloatingWorkflow.Ask.Label, "ask", Name + ".");
-        tip.SetToolTip(ask, "用默认 API 模型和快速问答直接提问");
-        if (imageMode)
+        foreach (var action in DesktopFloatingDots.Available(trigger))
         {
-            ocr = new CircleButton("识", "ocr", Name + ".");
-            tip.SetToolTip(ocr, "在批注工具中框选这张图片并识别");
-            left.Click += (_, _) => { if (ImageSelection is { } snapshot) imageInvoke(snapshot, ClipboardImageDotAction.Image); };
-            read.Click += (_, _) => { if (ImageSelection is { } snapshot) imageInvoke(snapshot, ClipboardImageDotAction.Read); };
-            question.Click += (_, _) => { if (ImageSelection is { } snapshot) imageInvoke(snapshot, ClipboardImageDotAction.Question); };
-            ask.Click += (_, _) => { if (ImageSelection is { } snapshot) imageInvoke(snapshot, ClipboardImageDotAction.Ask); };
-            excerpt.Click += (_, _) => { if (ImageSelection is { } snapshot) imageInvoke(snapshot, ClipboardImageDotAction.Excerpt); };
-            ocr.Click += (_, _) => { if (ImageSelection is { } snapshot) imageInvoke(snapshot, ClipboardImageDotAction.Ocr); };
-            ApplyQuickModes(false, false, false, false);
+            var button = new CircleButton(DesktopFloatingDots.Label(action), action, Name + ".");
+            button.Click += (_, _) => { if (layout.Contains(action)) invoke(this, action); };
+            buttons.Add(action, button);
+            Controls.Add(button);
         }
-        else
-        {
-            LeftAction = SelectionDotAction.Read;
-            tip.SetToolTip(question, "解释本次选区并继续问答");
-            tip.SetToolTip(excerpt, "摘录原文并制卡");
-            left.Click += (_, _) => { if (Selection is { } selection) invoke(selection, LeftAction); };
-            excerpt.Click += (_, _) => { if (Selection is { } selection) invoke(selection, SelectionDotAction.Excerpt); };
-            question.Click += (_, _) => { if (Selection is { } selection) invoke(selection, SelectionDotAction.Question); };
-            ask.Click += (_, _) => { if (Selection is { } selection) invoke(selection, SelectionDotAction.Ask); };
-        }
-        Controls.Add(left); if (imageMode) Controls.Add(read); Controls.Add(question); Controls.Add(excerpt);
-        Controls.Add(ask);
-        if (imageMode) Controls.Add(ocr);
         SizeChanged += (_, _) => { LayoutActions(); RoundWindow(); PublishHitArea(); };
         LocationChanged += (_, _) => PublishHitArea();
         VisibleChanged += (_, _) => PublishHitArea();
         DpiChanged += (_, _) => { if (IsHandleCreated) BeginInvoke((Action)(() => { ApplyDpiMetrics(); PlaceAtSelection(); })); };
-        ApplyDpiMetrics();
+        Configure(null, false, false);
     }
 
     internal void ShowSelection(SelectionSnapshot selection)
     {
-        if (IsDisposed) return;
-        if (imageMode) throw new InvalidOperationException("图片浮点需要图片快照。");
+        if (IsDisposed || layout.Length == 0) return;
         Selection = selection;
+        ShowAtAnchor();
+    }
+
+    internal void ShowImage(ClipboardImageSnapshot snapshot) => ShowClipboard(snapshot);
+
+    internal void ShowClipboard(ClipboardDotSnapshot snapshot)
+    {
+        if (IsDisposed || layout.Length == 0) return;
+        ClipboardSelection = snapshot ?? throw new ArgumentNullException(nameof(snapshot));
+        ShowAtAnchor();
+    }
+
+    private void ShowAtAnchor()
+    {
         PlaceAtSelection();
         if (!Visible) Show();
         // Showing on another display may change the physical size.
         PlaceAtSelection();
     }
 
-    internal void ShowImage(ClipboardImageSnapshot snapshot)
-    {
-        if (IsDisposed) return;
-        if (!imageMode) throw new InvalidOperationException("文字浮点不显示图片操作。");
-        ImageSelection = snapshot ?? throw new ArgumentNullException(nameof(snapshot));
-        PlaceAtSelection();
-        if (!Visible) Show();
-        PlaceAtSelection();
-    }
-
     internal void HideSelection()
     {
         Selection = null;
-        ImageSelection = null;
+        ClipboardSelection = null;
         Volatile.Write(ref hitArea, null);
         if (!IsDisposed) Hide();
     }
 
     internal void HideImage() => HideSelection();
 
-    internal void ApplyQuickModes(bool language, bool question, bool excerpt, bool screenshot)
+    internal void Configure(string[] configured, bool quickLanguage, bool quickExcerpt)
     {
-        if (imageMode)
+        var enabled = DesktopFloatingDots.Layout(trigger, configured);
+        if (!layout.SequenceEqual(enabled))
         {
-            // The legacy screenshot shortcut setting is retained in storage;
-            // this action always opens collection with the frozen first image.
-            tip.SetToolTip(left, "用这张图片进入多图模式");
-            tip.SetToolTip(read, language ? "后台处理这张图片并导入语言卡" : "用这张图片进行语言学习（是否朗读由设置决定）");
-            tip.SetToolTip(this.question, question ? "后台处理这张图片并导入一轮回答" : "用这张图片提问");
-            tip.SetToolTip(this.excerpt, excerpt ? "后台摘录这张图片并导入" : "摘录这张图片并制卡");
-            return;
+            HideSelection();
+            layout = enabled;
         }
-        tip.SetToolTip(left, LeftAction == SelectionDotAction.Excerpt
-            ? excerpt ? "后台直接导入摘录原文" : "摘录本次选区"
-            : language ? "后台生成默认语言卡并导入" : "语言学习（是否朗读由设置决定）");
-        tip.SetToolTip(this.question, question ? "后台生成一轮回答并导入" : "解释本次选区并继续问答");
-        tip.SetToolTip(this.excerpt, excerpt ? "后台直接导入摘录原文" : "摘录原文并制卡");
+        foreach (var (action, button) in buttons)
+        {
+            button.Visible = layout.Contains(action);
+            tip.SetToolTip(button, action switch
+            {
+                DesktopFloatingDots.Read => quickLanguage ? "后台生成默认语言卡并导入" : "语言学习（是否朗读由设置决定）",
+                DesktopFloatingDots.Excerpt => quickExcerpt ? "后台直接导入摘录" : "打开摘录",
+                DesktopFloatingDots.Later => "加入 RemNote 待处理队列",
+                DesktopFloatingDots.Ask => "用默认 API 模型和快速问答直接提问",
+                _ => "在批注工具中框选这张图片并识别"
+            });
+        }
+        ApplyDpiMetrics();
     }
 
     private void PublishHitArea() => Volatile.Write(ref hitArea,
-        !IsDisposed && Visible && (Selection != null || ImageSelection != null) ? new HitArea(Bounds) : null);
+        !IsDisposed && Visible && (Selection != null || ClipboardSelection != null) ? new HitArea(Bounds) : null);
 
     private void PlaceAtSelection()
     {
-        if ((Selection == null && ImageSelection == null) || IsDisposed) return;
-        var anchor = imageMode ? ImageSelection.Anchor : new Point(Selection.X, Selection.Y);
+        if ((Selection == null && ClipboardSelection == null) || IsDisposed) return;
+        var anchor = ClipboardSelection?.Anchor ?? new Point(Selection.X, Selection.Y);
         var area = Screen.FromPoint(anchor).WorkingArea;
         var gap = Math.Max(2, 2 * DeviceDpi / 96);
         var x = anchor.X + gap;
@@ -231,27 +231,20 @@ internal sealed class LanguageSelectionDot : Form
 
     private void LayoutActions()
     {
-        if (left == null || excerpt == null || question == null || ask == null) return;
-        var inset = Math.Max(1, (int)Math.Round(2.0 * DeviceDpi / 96));
-        var entries = FloatingWorkflow.Entries(imageMode);
-        var count = entries.Count + (imageMode ? 1 : 0);
-        var diameter = Math.Min(ClientSize.Height - 2 * inset, (ClientSize.Width - (count + 1) * inset) / count);
-        if (diameter <= 0) return;
-        var top = (ClientSize.Height - diameter) / 2;
-        for (var index = 0; index < count; index++)
-        {
-            var control = index == entries.Count ? ocr : entries[index].Action switch {
-                FloatingAction.Read => imageMode ? read : left, FloatingAction.Image => left,
-                FloatingAction.Card => question, FloatingAction.Excerpt => excerpt, _ => ask
-            };
-            control.Bounds = new Rectangle(inset + index * (ClientSize.Width - 2 * inset - diameter) / (count - 1), top, diameter, diameter);
-        }
+        var inset = ScaleMetric(2);
+        var diameter = ScaleMetric(19);
+        for (var index = 0; index < layout.Length; index++)
+            buttons[layout[index]].Bounds = new Rectangle(inset + index * (diameter + inset), inset, diameter, diameter);
     }
+
+    private int ScaleMetric(int pixels) => Math.Max(1, (int)Math.Round(pixels * DeviceDpi / 96.0));
 
     private void ApplyDpiMetrics()
     {
         if (IsDisposed) return;
-        ClientSize = new Size((int)Math.Round((imageMode ? 132.0 : 88.0) * DeviceDpi / 96), (int)Math.Round(23.0 * DeviceDpi / 96));
+        var inset = ScaleMetric(2);
+        var diameter = ScaleMetric(19);
+        ClientSize = new Size(inset + Math.Max(1, layout.Length) * (diameter + inset), diameter + 2 * inset);
         LayoutActions(); RoundWindow(); PublishHitArea();
     }
 

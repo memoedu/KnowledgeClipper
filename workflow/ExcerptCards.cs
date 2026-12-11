@@ -110,12 +110,16 @@ public static class ExcerptCloze
 
 public static class ExcerptCards
 {
-    public static ExcerptSession Create(CaptureMaterial original, LanguageSettings settings, ExcerptStore store)
+    public static ExcerptSession Create(CaptureMaterial original, LanguageSettings settings, ExcerptStore store, bool pendingQueue = false,
+        string? imageMaterialId = null)
     {
         original.Validate();
         original = ExcerptTextCleanup.Clean(original);
-        var session = new ExcerptSession { Original = original, Settings = settings with { }, ManualFront = original.SelectedText };
-        Add(session, store, new(original.SelectedText, ""), "原文", originalExcerpt: true);
+        var session = new ExcerptSession { Original = original, Settings = settings with { }, ManualFront = original.SelectedText, ImageMaterialId = imageMaterialId };
+        var fields = new ExcerptFields(original.FrontImage == null ? original.SelectedText : "", "")
+        { FrontImages = original.FrontImage == null ? [] : [original.FrontImage] };
+        Add(session, store, fields, pendingQueue ? "稍后处理" : original.FrontImage == null ? "原文" : "图片摘录",
+            pendingQueue ? ExportRouting.PendingQueueMode : null, originalExcerpt: true);
         return session;
     }
     public static void Validate(ExcerptFields fields)
