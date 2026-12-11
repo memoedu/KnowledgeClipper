@@ -22,6 +22,14 @@ async function image(digest){
   })().finally(()=>imageLoads.delete(digest)));
   return imageLoads.get(digest);
 }
+function prepareEditor() {
+  if (editor) return;
+  editor = node('iframe');
+  editor.hidden = true;
+  editor.title = tx('问答与卡片编辑', 'Conversation and card editor');
+  editor.src = './chat/index.html';
+  root.append(editor);
+}
 function update(raw){
   if(closed)return;
   view=typeof raw==='string'?JSON.parse(raw):raw;
@@ -31,7 +39,11 @@ function update(raw){
   else notice.textContent=view.shared.status;
   root.setAttribute('aria-busy',String(view.shared.working));
   if(view.chat){
-    if(!editor){root.replaceChildren();root.className='chat';editor=node('iframe');editor.title=tx('问答与卡片编辑','Conversation and card editor');editor.src='./chat/index.html';root.append(editor);}
+    prepareEditor();
+    for (const child of [...root.children]) if (child !== editor) child.remove();
+    root.className = 'chat';
+    editor.title = tx('问答与卡片编辑', 'Conversation and card editor');
+    editor.hidden = false;
     const next=view.chat;
     const hashes=new Set([...next.attachments.map(i=>i.sha256),...next.messages.flatMap(m=>m.parts.flatMap(p=>p.image?[p.image.sha256]:[])),
       ...[next.cardPreview?.front||'',next.cardPreview?.back||''].flatMap(v=>[...v.matchAll(/clipper-media\.local\/([a-f0-9]{64})/g)].map(m=>m[1]))]);
@@ -39,7 +51,7 @@ function update(raw){
     return;
   }
   // Keep native text selection and IME composition intact during background operations.
-  if(view.shared.working&&root.childElementCount)return;
+  if(view.shared.working&&root.querySelector(':scope > :not([hidden])'))return;
   root.className='';editor=null;render(view);
 }
 function command(command,payload={}){
@@ -191,6 +203,7 @@ window.clipperHost={async call(op,data){
 window.addEventListener('message',async event=>{
   if(event.origin!==location.origin || (event.source!==parent&&event.source!==parent.opener))return;
   if(event.data?.kind==='knowledge-clipper:warm'){
+    prepareEditor();
     void (boot??=Blazor.start()).catch(()=>{});
     return;
   }

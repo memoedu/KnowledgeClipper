@@ -9,7 +9,7 @@ public sealed partial class ContentModule
 {
     // The new chat view streams plain Markdown. Existing structured AnswerAsync consumers retain their schema.
     public async Task StreamChatAsync(string instructions, IReadOnlyList<ChatMessage> history, string input,
-        IReadOnlyList<ImageAsset> images, LanguageSettings settings, Func<string, Task> append, CancellationToken ct, string? effort = null)
+        IReadOnlyList<ImageAsset> images, LanguageSettings settings, Func<string, Task> append, CancellationToken ct, string? effort = null, bool jsonObject = false)
     {
         object Parts(IEnumerable<ChatPart> parts) => parts.Select(p => p.Kind == "image" ? (object)new {
             type = "image_url", image_url = new { url = "data:image/png;base64," + Convert.ToBase64String(p.Image!.ReadVerified()) }
@@ -23,6 +23,7 @@ public sealed partial class ContentModule
         using var request = new HttpRequestMessage(HttpMethod.Post, settings.ApiBaseUrl.TrimEnd('/') + (openai ? "/responses" : "/chat/completions"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", OpenAiTransport.Credential(settings, key));
         var payload = new Dictionary<string, object> { ["model"] = settings.Model, ["stream"] = true, ["messages"] = messages };
+        if (jsonObject && !openai) payload["response_format"] = new { type = "json_object" };
         if (effort != null) payload["reasoning_effort"] = effort;
         request.Content = JsonContent.Create(openai ? OpenAiTransport.Payload(settings.Model, messages, null, false, true, effort ?? "high") : payload);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);

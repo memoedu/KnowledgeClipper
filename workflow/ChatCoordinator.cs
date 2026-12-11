@@ -63,7 +63,7 @@ public sealed class ChatCoordinator(ClipDraft draft, DraftStore store, ChatConfi
     }
 
     public async Task SendAsync(ChatModel[] models, string? action = null, string? actionInput = null, ImageAsset[]? actionImages = null,
-        CancellationToken ct = default, StudyAuthoringRequest? study = null)
+        CancellationToken ct = default, StudyAuthoringRequest? study = null, bool structuredChat = false)
     {
         if (!await Session.Gate.WaitAsync(0, ct)) throw new InvalidOperationException("请等待当前回合完成或停止。");
         PromptSnapshot? attempt = null;
@@ -121,7 +121,7 @@ public sealed class ChatCoordinator(ClipDraft draft, DraftStore store, ChatConfi
                 await new ContentModule(http, apiKey).StreamChatAsync(snapshot.Instructions, action == null ? Session.Messages.Where(m => m.CreatedAt < message.CreatedAt).ToArray() : [],
                     snapshot.ModelInput, requestImages, draft.Settings with { Model = snapshot.Model, ContentMaxRetries = 0 }, text => {
                         reply.Parts = [new("text", reply.Text + text)]; StreamChanged(); return Task.CompletedTask;
-                    }, ct, snapshot.Effort);
+                    }, ct, snapshot.Effort, structuredChat);
                 Complete("completed");
             }
         }

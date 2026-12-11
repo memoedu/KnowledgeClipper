@@ -184,6 +184,15 @@ public static class ChatComposition
         if (history.Count > 20) history.RemoveAt(0);
     }
 
+    public static bool FacesEmpty(CardComposition card) =>
+        string.IsNullOrWhiteSpace(card.Front) && string.IsNullOrWhiteSpace(card.Back);
+
+    public static bool HasDialogue(ChatSession session) =>
+        ChatWorkspace.Messages(session).Any(IsDialogue);
+
+    private static bool IsDialogue(ChatMessage message) =>
+        message.Action == null && message.Role is "user" or "assistant" && !string.IsNullOrWhiteSpace(Material(message));
+
     public static ComposeProposal Begin(ChatSession session, CardComposition card, string action, string requirements, string[] allowedTypes, string? targetSide = null, ChatSession? contextSession = null)
     {
         if (action is not ("integrate" or "formalize" or "formalize-answer" or "formalize-all" or "formalize-annotation" or "transcribe")) throw new InvalidDataException("未知辅助动作。");
@@ -199,8 +208,9 @@ public static class ChatComposition
             .Join(ChatWorkspace.Messages(session), id => id, m => m.Id, (_, m) => m, StringComparer.Ordinal).ToArray();
         var generateFront = action is "formalize" or "formalize-all" && string.IsNullOrWhiteSpace(card.Front);
         var generateBack = action is "formalize-answer" or "formalize-all" && string.IsNullOrWhiteSpace(card.Back);
-        var context = action == "integrate"
-            ? ChatWorkspace.Messages(session).Where(m => m.Action == null && m.Role is "user" or "assistant" && !string.IsNullOrWhiteSpace(Material(m))).ToArray()
+        var wholeDialogue = action == "integrate" || (action == "formalize-all" && FacesEmpty(card));
+        var context = wholeDialogue
+            ? ChatWorkspace.Messages(session).Where(IsDialogue).ToArray()
             : generateFront || generateBack || action is "transcribe" or "formalize-annotation"
                 ? (contextSession ?? session).Messages.Where(m => m.Action == null && m.Status == "completed").ToArray() : [];
         var focused = messages.Length > 0 || !string.IsNullOrWhiteSpace(card.Front) || !string.IsNullOrWhiteSpace(card.Back) ||
@@ -220,7 +230,7 @@ public static class ChatComposition
             annotation = card.Annotation, frontAnnotation = card.FrontAnnotation, typeId = card.TypeId, requirements, generateFront, generateBack,
             contextScope = action == "integrate" ? focused ? "selected-and-draft" : "all-conversations" : null,
             requestedCardCount,
-            conversations = action == "integrate" ? new[] { (Id: "main", Title: "原对话", Session: session) }
+            conversations = wholeDialogue ? new[] { (Id: "main", Title: "原对话", Session: session) }
                 .Concat(session.Branches.Select(b => (b.Id, b.Title, b.Session))).Select(c => new {
                     c.Id, c.Title, messageIds = c.Session.Messages.Where(m => context.Any(x => x.Id == m.Id)).Select(m => m.Id) }).ToArray() : null,
             context = context.Select(m => new { m.Id, m.Role, material = Material(m), m.Status }),

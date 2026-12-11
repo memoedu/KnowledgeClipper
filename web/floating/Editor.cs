@@ -110,12 +110,9 @@ public sealed partial class BrowserSession
                     front = ChatMarkdown.ForDisplay(ChatMarkdown.BackWithAnnotation(card.Front,card.FrontAnnotation),root.Assets),
                     back = ChatMarkdown.ForDisplay(ChatMarkdown.BackWithAnnotation(card.Back,card.Annotation),root.Assets) }; break;
             case "compose":
-                var types = chatConfig.Load().Types.Select(t => t.Id).ToArray();
-                var proposal = ChatComposition.Begin(root,Card(),Text("action"),Text("requirements"),types,
-                    e.TryGetProperty("side",out var forSide) ? forSide.GetString() : null,chat);
-                var aux = root.Auxiliary!.Current; aux.TypeId = Card().TypeId; aux.IncludeExamples = chat.IncludeExamples;
-                await Coordinator(aux).SendAsync(models,proposal.Action,proposal.InputSnapshot,ChatComposition.ProposalImages(proposal,root),lifetime.Token);
-                ChatComposition.Parse(proposal,aux.Messages.Last(m => m.Role == "assistant").Text,root,types); break;
+                await ComposeAsync(root, chat, Card(), Text("action"), Text("requirements"),
+                    e.TryGetProperty("side", out var forSide) ? forSide.GetString() : null);
+                break;
             case "editProposal":
                 var edited = root.Proposals.Single(p => p.Id == Text("proposalId") && p.Status == "preview");
                 var candidate = edited.Cards[e.GetProperty("index").GetInt32()];
@@ -133,6 +130,35 @@ public sealed partial class BrowserSession
                 await Port<bool>("notice",snapshot.Instructions); break;
             case "uiError": case "copySelectionError": throw new InvalidDataException(Text("message"));
             default: throw new InvalidDataException("未知编辑操作：" + cmd);
+        }
+    }
+
+    async Task ComposeAsync(ChatSession root, ChatSession chat, CardComposition card, string action, string requirements, string? side)
+    {
+        var types = chatConfig.Load().Types.Select(t => t.Id).ToArray();
+        var applyToEmptyCard = action is "formalize-all" or "integrate" && ChatComposition.FacesEmpty(card);
+        root.Auxiliary!.PrepareExplicitRequest();
+        var aux = root.Auxiliary.Current;
+        aux.TypeId = card.TypeId;
+        aux.IncludeExamples = chat.IncludeExamples;
+        var proposal = ChatComposition.Begin(root, card, action, requirements, types, side, chat);
+        try
+        {
+            await Coordinator(aux).SendAsync(models, proposal.Action, proposal.InputSnapshot,
+                ChatComposition.ProposalImages(proposal, root), lifetime.Token, structuredChat: true);
+            var reply = aux.Messages.LastOrDefault(message => message.Role == "assistant" && message.NativeTurnId == aux.Binding.TurnId);
+            ChatComposition.Parse(proposal, reply?.Text ?? "", root, types);
+            if (applyToEmptyCard && proposal.Status == "preview")
+                ChatComposition.Adopt(root, proposal);
+        }
+        catch (Exception error)
+        {
+            if (proposal.Status == "pending")
+            {
+                proposal.Status = "failed";
+                proposal.Error = error.Message;
+            }
+            throw;
         }
     }
 

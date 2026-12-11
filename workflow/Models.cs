@@ -98,6 +98,7 @@ public sealed record LanguageSettings
     public int ContentTimeoutSeconds { get; init; } = 90;
     public int ContentMaxRetries { get; init; } = 1;
     public string AnkiEndpoint { get; init; } = "http://127.0.0.1:8765";
+    public bool? DefaultToGraspMemoEdu { get; init; }
     public Dictionary<string, ExportDestination> ModeDestinations { get; init; } = new(StringComparer.Ordinal);
     public string RemNoteSdkEndpoint { get; init; } = RemNoteConnection.DefaultEndpoint;
     public string RemNoteRootTitle { get; init; } = "零碎知识剪藏";
