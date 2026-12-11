@@ -107,6 +107,9 @@ internal static partial class Program
             var buttons = Buttons(dot);
             Check(string.Join(" ", buttons.Select(b => b.Text)) == "读 卡 摘 问", "text surface order is 读 卡 摘 问 on display " + screenIndex);
             Check(dot.ClientSize == new Size((int)Math.Round(88.0 * dot.DeviceDpi / 96), (int)Math.Round(23.0 * dot.DeviceDpi / 96)), "four text actions preserve height and diameter at actual DPI");
+            var textGap = Math.Max(2, 2 * dot.DeviceDpi / 96);
+            Check(area.Contains(dot.Bounds) && dot.Location == new Point(anchor.X + textGap, anchor.Y + textGap),
+                "text surface sits close to the lower right of the selection anchor");
             Check(GetForegroundWindow() == foreground, "text surface does not activate");
             foreach (var button in buttons) button.PerformClick();
             Check(textCalls.TakeLast(4).Select(c => c.Action).SequenceEqual(new[] { SelectionDotAction.Read, SelectionDotAction.Question, SelectionDotAction.Excerpt, SelectionDotAction.Ask }) && textCalls.TakeLast(4).All(c => ReferenceEquals(c.Selection, snapshot)), "all text controls retain original selection and dispatch exact actions");
@@ -138,7 +141,9 @@ internal static partial class Program
                 "image actions retain text-button size without overlapping");
             Check(buttons.Select(button => button.Name).SequenceEqual(new[] { "image", "read", "question", "excerpt", "ask", "ocr" }.Select(action => "knowledge-clipper.image.selection-dot." + action)),
                 "all six image controls expose distinct image action identifiers");
-            Check(area.Contains(imageDot.Bounds) && imageDot.Left > anchor.X && imageDot.Bottom < anchor.Y, "image surface sits close to the notification anchor");
+            var gap = Math.Max(2, 2 * imageDot.DeviceDpi / 96);
+            Check(area.Contains(imageDot.Bounds) && imageDot.Location == new Point(anchor.X + gap, anchor.Y + gap),
+                "image surface sits close to the lower right of the notification anchor");
             Check(GetForegroundWindow() == foreground && SendMessage(imageDot.Handle, 0x21, IntPtr.Zero, IntPtr.Zero).ToInt64() == 3, "image surface and mouse activation preserve foreground");
             Check(imageDot.ContainsScreenPoint(new Point(imageDot.Left + imageDot.Width / 2, imageDot.Top + imageDot.Height / 2)), "image surface publishes clickable bounds");
             foreach (var button in buttons)
@@ -153,6 +158,8 @@ internal static partial class Program
             {
                 imageDot.ShowImage(new ClipboardImageSnapshot(13, point, DateTimeOffset.UtcNow, png)); await Task.Delay(30);
                 Check(area.Contains(imageDot.Bounds), "image surface stays within display at " + point);
+                if (point.Y == area.Bottom - 1)
+                    Check(imageDot.Right < point.X && imageDot.Bottom < point.Y, "image surface flips left and up at the bottom-right edge");
             }
             imageDot.HideImage();
             Check(!imageDot.Visible && imageDot.ImageSelection == null && !imageDot.ContainsScreenPoint(anchor), "hiding image surface clears frozen image and clickable bounds");
