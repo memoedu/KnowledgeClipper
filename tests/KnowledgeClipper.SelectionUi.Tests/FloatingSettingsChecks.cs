@@ -51,6 +51,7 @@ internal static class FloatingSettingsChecks
         using var main = (Form)mainType.GetConstructor(Instance, null, [configType, controllerType, typeof(bool)], null)!.Invoke([config, controller, false]);
         Call(main, "EnableLanguageWorkflow"); // Keep the owner hidden; do not start real selection or clipboard hooks.
         var flow = Get(main, "languageFlow")!;
+        var loadedSettings = (LanguageSettings)flow.GetType().GetProperty("Settings", Instance)!.GetValue(flow)!;
         Form Settings() => (Form)assembly.GetType("KnowledgeClipper.LanguageSettingsForm", true)!.GetConstructors(Instance).Single().Invoke([flow, dataRoot]);
         void Snapshot(Form form, string name)
         {
@@ -132,7 +133,7 @@ internal static class FloatingSettingsChecks
             "visible floating preferences persist while legacy values are preserved");
         Check(saved.CopiedTextDots?.SequenceEqual(new[] { "read", "later" }) == true && saved.CopiedImageDots is { Length: 0 } &&
             saved.SelectedTextDots == null, "order and per-trigger visibility are saved independently, including all off");
-        Check(saved.ModeDestinations["unavailable-saved-mode"] == ExportDestination.Anki && saved.Practice == baseline.Practice && saved.Voice == baseline.Voice &&
+        Check(saved.ModeDestinations["unavailable-saved-mode"] == ExportDestination.Anki && saved.Practice == baseline.Practice && saved.Voice == loadedSettings.Voice &&
             saved.OcrDefaultRoute == baseline.OcrDefaultRoute && saved.OriginalDefaultRoute == baseline.OriginalDefaultRoute,
             "saving floating preferences preserves unrelated capture, voice, route and unavailable-mode settings");
         using (var form = Settings())
