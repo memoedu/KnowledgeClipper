@@ -35,6 +35,7 @@ internal static class FloatingSettingsChecks
         Check(!optedOut.QuickLanguage && optedOut.QuickQuestion && !optedOut.QuickExcerpt,
             "explicit saved language quick opt-out and the other quick-mode preferences remain unchanged");
         var baseline = new LanguageSettings { GlobalSelection = false, TypedInputAutoRead = false, SpeechAutoPlay = false, QuickScreenshot = true, QuickQuestion = true,
+            Voice = "Mia", EnglishVoice = "marin",
             PythonPath = Path.Combine(dataRoot, "unused-python.exe"), ApiBaseUrl = "http://127.0.0.1:1", AnkiEndpoint = "http://127.0.0.1:1",
             ModeDestinations = new() { ["unavailable-saved-mode"] = ExportDestination.Anki } };
         WorkflowJson.Save(settingsPath, baseline);
@@ -51,7 +52,6 @@ internal static class FloatingSettingsChecks
         using var main = (Form)mainType.GetConstructor(Instance, null, [configType, controllerType, typeof(bool)], null)!.Invoke([config, controller, false]);
         Call(main, "EnableLanguageWorkflow"); // Keep the owner hidden; do not start real selection or clipboard hooks.
         var flow = Get(main, "languageFlow")!;
-        var loadedSettings = (LanguageSettings)flow.GetType().GetProperty("Settings", Instance)!.GetValue(flow)!;
         Form Settings() => (Form)assembly.GetType("KnowledgeClipper.LanguageSettingsForm", true)!.GetConstructors(Instance).Single().Invoke([flow, dataRoot]);
         void Snapshot(Form form, string name)
         {
@@ -91,6 +91,8 @@ internal static class FloatingSettingsChecks
             var copied = Find<CheckedListBox>(form, "knowledge-clipper.floating.layout.copied-text.actions");
             Check(copied.CheckedItems.Cast<object>().Select(copied.GetItemText).SequenceEqual(new[] { "稍" }),
                 "only Later is enabled by default after copying text");
+            Check(Controls(floating).OfType<CheckedListBox>().All(list => list.ClientSize.Height >= list.Items.Count * list.ItemHeight),
+                "each checklist displays all its actions without a second scroll area");
             Snapshot(form, "floating-settings-default");
             foreach (var size in new[] { form.Size, form.MinimumSize })
             {
@@ -133,7 +135,7 @@ internal static class FloatingSettingsChecks
             "visible floating preferences persist while legacy values are preserved");
         Check(saved.CopiedTextDots?.SequenceEqual(new[] { "read", "later" }) == true && saved.CopiedImageDots is { Length: 0 } &&
             saved.SelectedTextDots == null, "order and per-trigger visibility are saved independently, including all off");
-        Check(saved.ModeDestinations["unavailable-saved-mode"] == ExportDestination.Anki && saved.Practice == baseline.Practice && saved.Voice == loadedSettings.Voice &&
+        Check(saved.ModeDestinations["unavailable-saved-mode"] == ExportDestination.Anki && saved.Practice == baseline.Practice && saved.Voice == baseline.Voice &&
             saved.OcrDefaultRoute == baseline.OcrDefaultRoute && saved.OriginalDefaultRoute == baseline.OriginalDefaultRoute,
             "saving floating preferences preserves unrelated capture, voice, route and unavailable-mode settings");
         using (var form = Settings())

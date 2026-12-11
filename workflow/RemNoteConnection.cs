@@ -215,10 +215,12 @@ public sealed partial class RemNoteConnection(HttpClient http, string endpoint) 
         Require(result.GetProperty("schemaVersion").GetString() == plan.SchemaVersion && result.GetProperty("sourceId").GetString() == plan.SourceId, "导入身份");
         var rootId = Id(result, "rootRemId"); var directory = Id(result, "documentRemId");
         Require(plan.RootRemId == null || plan.RootRemId == rootId, "根目录");
-        if (plan.RootTitle == ExportRouting.PendingQueueRoot)
-            Require(plan.DocumentPath.Length == 0 && directory == rootId, "待处理队列根目录");
+        var pendingQueue = plan.RootTitle == ExportRouting.PendingQueueRoot;
+        if (pendingQueue)
+            Require(plan.DocumentPath.Length == 0 && directory == rootId && result.TryGetProperty("batchSeparator", out _),
+                "待处理队列根目录或批次空行");
         Require(plan.TargetDocumentId == null || plan.TargetDocumentId == directory, "所选摘录目录");
-        if (plan.DocumentIds != null || plan.RootTitle == ExportRouting.PendingQueueRoot)
+        if (plan.DocumentIds != null || pendingQueue)
         {
             Require(result.TryGetProperty("directoryNodes", out var directories), "类型目录原始节点");
             var chain = directories.EnumerateArray().ToArray();

@@ -24,7 +24,7 @@ internal sealed class FloatingDotSettings : TableLayoutPanel
         initial = DesktopFloatingDots.Layout(trigger, configured);
         var available = DesktopFloatingDots.Available(trigger);
         Name = "knowledge-clipper.floating.layout." + id;
-        ColumnCount = 2; RowCount = 2; Height = 100;
+        ColumnCount = 2; RowCount = 2;
         ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         RowStyles.Add(new RowStyle(SizeType.Percent, 50));
@@ -33,6 +33,10 @@ internal sealed class FloatingDotSettings : TableLayoutPanel
             IntegralHeight = false, Name = Name + ".actions", AccessibleName = "显示与顺序" };
         foreach (var action in initial.Concat(available.Except(initial, StringComparer.Ordinal)))
             dots.Items.Add(new Choice(action, DesktopFloatingDots.Label(action)), initial.Contains(action));
+        void FitList() => Height = dots.PreferredHeight + dots.Margin.Vertical + 4;
+        dots.FontChanged += (_, _) => FitList();
+        dots.HandleCreated += (_, _) => FitList();
+        FitList();
         Controls.Add(dots, 0, 0);
         SetRowSpan(dots, 2);
         var up = new Button { Text = "上移", Name = Name + ".up", AutoSize = true, Dock = DockStyle.Fill };
@@ -132,18 +136,18 @@ internal sealed class LanguageSettingsForm : Form
         Page("浮点", "floating");
         var globalSelection = new CheckBox { Text = "选中文字时显示浮点", Checked = value.GlobalSelection, AutoSize = true,
             Name = "knowledge-clipper.language.global-selection", AccessibleName = "knowledge-clipper.language.global-selection" };
-        Add("文字浮点", globalSelection);
         var clipboardImage = new CheckBox { Text = "复制图片时显示浮点", Checked = value.ClipboardImageDotEnabled, AutoSize = true,
             Name = "knowledge-clipper.floating.clipboard-image", AccessibleName = "knowledge-clipper.floating.clipboard-image" };
-        Add("图片浮点", clipboardImage);
         var selectedDots = new FloatingDotSettings(FloatingDotTrigger.Selection, "selected-text", value.SelectedTextDots);
         var copiedTextDots = new FloatingDotSettings(FloatingDotTrigger.CopiedText, "copied-text", value.CopiedTextDots);
         var copiedImageDots = new FloatingDotSettings(FloatingDotTrigger.CopiedImage, "copied-image", value.CopiedImageDots);
         Add("浮点顺序", new Label { AutoSize = true, ForeColor = Color.DimGray,
-            Text = "勾选要显示的浮点。列表从上到下对应浮点从左到右。" });
+            Text = "勾选以显示，列表顺序对应从左到右。" });
         Add("选中文字", selectedDots);
         Add("复制文字", copiedTextDots);
         Add("复制图片", copiedImageDots);
+        Add("文字浮点", globalSelection);
+        Add("图片浮点", clipboardImage);
         Add("快捷模式", new Label { AutoSize = true, ForeColor = Color.DimGray,
             Text = "只用于点击浮点：后台生成并导入，成功时不打开窗口；失败或需要处理时打开原页面。各路径可分别开关。" });
         CheckBox Quick(string id, string text, bool enabled) => new() { Text = text, Checked = enabled, AutoSize = true,
