@@ -73,12 +73,13 @@ internal static class Program
                     var snapshot = Snapshot(anchor); var foreground = GetForegroundWindow();
                     Call(dot, "ShowSelection", snapshot); await Task.Delay(60);
                     Check(dot.Visible && screen.WorkingArea.Contains(dot.Bounds), "dot stays in actual display work area at " + anchor);
-                    Check(dot.ClientSize == new Size((int)Math.Round(66.0 * dot.DeviceDpi / 96), (int)Math.Round(23.0 * dot.DeviceDpi / 96)),
-                        "three independent actions keep the compact height at actual display DPI");
+                    Check(dot.ClientSize == new Size((int)Math.Round(88.0 * dot.DeviceDpi / 96), (int)Math.Round(23.0 * dot.DeviceDpi / 96)),
+                        "four independent actions keep the compact height at actual display DPI");
                     if (anchor == center)
                     {
-                        Check(dot.Left > anchor.X && dot.Bottom < anchor.Y && anchor.Y - dot.Bottom <= Math.Max(2, 2 * dot.DeviceDpi / 96),
-                            "dot sits close to the upper right of the selection anchor");
+                        var gap = Math.Max(2, 2 * dot.DeviceDpi / 96);
+                        Check(dot.Location == new Point(anchor.X + gap, anchor.Y + gap),
+                            "dot sits close to the lower right of the selection anchor");
                         using var picture = new Bitmap(dot.Width, dot.Height);
                         dot.DrawToBitmap(picture, dot.ClientRectangle);
                         picture.Save(Path.Combine(Path.GetDirectoryName(args[1])!, "selection-dot.png"));
