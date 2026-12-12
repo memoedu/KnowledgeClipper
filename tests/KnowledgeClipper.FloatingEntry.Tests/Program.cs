@@ -282,7 +282,13 @@ internal static partial class Program
     private static ClipDraft Start(object flow, string text, string intent, LanguageSettings settings, ContentConfiguration config, bool quick)
         => (ClipDraft)Call(flow, "StartMaterial", Material(text), new InputMetadata("selection-dot", intent, ReadRequested: false, ExplicitQuestion: intent == "question" ? text : null), settings, config, DateTimeOffset.UtcNow, quick)!;
     private static Type Type(string name) => desktop.GetType("KnowledgeClipper." + name, true)!;
-    private static object New(string name, params object?[] args) => Type(name).GetConstructors(Flags).Single(c => c.GetParameters().Length == args.Length).Invoke(args);
+    private static object New(string name, params object?[] args)
+    {
+        var ctor = Type(name).GetConstructors(Flags).Single(candidate =>
+            candidate.GetParameters().Length >= args.Length &&
+            candidate.GetParameters().Skip(args.Length).All(parameter => parameter.IsOptional));
+        return ctor.Invoke(args.Concat(Enumerable.Repeat<object?>(System.Type.Missing, ctor.GetParameters().Length - args.Length)).ToArray());
+    }
     private static object? Call(object target, string method, params object?[] args) => target.GetType().GetMethod(method, Flags)!.Invoke(target, args);
     private static object? Get(object target, string property) => target.GetType().GetProperty(property, Flags)!.GetValue(target);
     private static Form[] Forms(object flow) => ((IEnumerable)flow.GetType().GetField("forms", Flags)!.GetValue(flow)!).Cast<Form>().Where(f => !f.IsDisposed).ToArray();

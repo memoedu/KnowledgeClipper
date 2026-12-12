@@ -44,6 +44,7 @@ public sealed partial class BrowserSession
                             style = StreamingSpeech.SpeechStyle(text, voice), settings.RatePercent, settings.VolumePercent, settings.PitchHz,
                             cacheKey = StreamingSpeech.AudioCacheKey(text, SpeechPurpose.Selection, settings), sentence, id = draft.Id
                         }, lifetime.Token);
+                        draft.RecordedText = text;
                     }
                 }
                 speechError = "";
@@ -72,10 +73,15 @@ public sealed partial class BrowserSession
             await Task.WhenAll(meaning, speaking);
             var pronunciation = draft.ReusedSpeech == null ? draft.Lookup?.Pronunciation :
                 history.Candidates.FirstOrDefault(c => c.AudioSourceDraftId == draft.ReusedSpeech.SourceDraftId)?.Pronunciation;
+            // Existing drafts did not record the synthesis input. Preserve the
+            // original scope of their saved audio when an explicit replay updates history.
+            var recordedText = draft.ReusedSpeech?.Text ?? draft.RecordedText ??
+                (draft.AudioPath != null && draft.Settings.ContextEnabled &&
+                    draft.Original.ContextText is { } context && ReadingSpeech.HasFormula(context) ? context : text);
             var candidate = new LanguageHistoryCandidate(draft.Id, draft.Id, draft.Lookup, pronunciation,
                 material.ContextText, draft.ReusedSpeech == null ? material.ContextText :
                     history.Candidates.FirstOrDefault(c => c.AudioSourceDraftId == draft.ReusedSpeech.SourceDraftId)?.AudioContextText,
-                draft.ReusedSpeech?.Text ?? text, draft.ReusedSpeech?.Settings ?? settings, draft.AudioPath,
+                recordedText, draft.ReusedSpeech?.Settings ?? settings, draft.AudioPath,
                 draft.ReusedSpeech?.SourceDraftId ?? draft.Id, draft.AudioPath != null, languageCards.Any(c => receipts.ContainsKey(c.Id)));
             await Port<bool>("remember", new { key, candidate });
         }
