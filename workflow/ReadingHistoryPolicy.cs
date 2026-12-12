@@ -11,7 +11,7 @@ public static class ReadingHistoryPolicy
     public static async Task<LanguageHistoryCandidate?> Recording(LanguageHistoryMatch history, CaptureMaterial material,
         bool contextEnabled, Task<LanguageLookupResult?> meaning)
     {
-        var expected = LanguageHistoryLookup.Key(ReadingSpeech.Text(material, contextEnabled));
+        var expected = LanguageHistoryLookup.Key(material.SelectedText);
         var candidates = history.Candidates.Where(c => c.CanPlay && LanguageHistoryLookup.Key(c.AudioText) == expected).ToArray();
         if (!contextEnabled || candidates.Length == 0) return candidates.FirstOrDefault();
         var sameSentence = candidates.FirstOrDefault(c => !string.IsNullOrWhiteSpace(material.ContextText) &&

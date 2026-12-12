@@ -23,7 +23,9 @@ internal static partial class Program
         {
             var root = Path.Combine(dataRoot, test.Name); Directory.CreateDirectory(root);
             using var importer = new QuickLanguageImportFixture();
+            var contextual = test.Name == "quick-speech-success";
             var settings = Settings() with { QuickLanguage = test.Quick, LanguageAutoRead = test.Read, SpeechAutoPlay = true,
+                ContextEnabled = contextual, ContextGranularity = contextual ? "paragraph" : "sentence",
                 PythonPath = @"D:\Applications\RemNoteQuickClipperRuntime\edge-tts-7.2.8\Scripts\python.exe",
                 Practice = PracticeChoice.Reading, RemNoteSdkEndpoint = importer.Url,
                 ModeDestinations = new() { ["language-en"] = ExportDestination.RemNote } };
@@ -56,8 +58,15 @@ internal static partial class Program
                     var id = (string)Call(language, "StartPreparedMaterial", Material("lead"), settings, "language", test.Quick)!;
                     draft = (ClipDraft)((IDictionary)language.GetType().GetField("quickDrafts", Flags)!.GetValue(language)!)[id]!;
                 }
-                else draft = (ClipDraft)Call(language, "StartMaterial", Material("lead"),
-                    new InputMetadata("selection-dot", "language", ReadRequested: test.Read), settings, configuration, DateTimeOffset.UtcNow, test.Quick)!;
+                else
+                {
+                    var material = contextual
+                        ? SelectionContext.Build("lead", @"A prior sentence. Given \(x=2\), they ", " the team. A later sentence.",
+                            true, "Public speech fixture", 0, DateTimeOffset.UtcNow, true)
+                        : Material("lead");
+                    draft = (ClipDraft)Call(language, "StartMaterial", material,
+                        new InputMetadata("selection-dot", "language", ReadRequested: test.Read), settings, configuration, DateTimeOffset.UtcNow, test.Quick)!;
+                }
                 Observe();
                 Check(draft.Input.ReadRequested == test.Read, test.Name + ": the production language entry retains the auto-read preference");
                 if (test.Quick) Check(allWindows.Count == 0, test.Name + ": quick processing starts without a preview");
@@ -90,6 +99,8 @@ internal static partial class Program
                 if (test.Quick) await Until(() => !((IDictionary)language.GetType().GetField("quickDrafts", Flags)!.GetValue(language)!).Contains(draft.Id),
                     test.Name + ": the quick task completes without abandoning the original draft");
                 await Task.Delay(100); Observe();
+                if (test.Read) Check(File.ReadLines(Path.Combine(root, "speech-requests.jsonl")).Count() == 1,
+                    test.Name + ": no follow-up speech request plays after the selected word");
                 if (test.FailSpeech)
                 {
                     Check(Forms(language).Length == 1 && ReferenceEquals(Get(Forms(language).Single(), "Draft"), draft) && draft.SpeechError != null,

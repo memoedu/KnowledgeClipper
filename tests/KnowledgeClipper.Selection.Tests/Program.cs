@@ -296,8 +296,8 @@ internal static class Program
         var (prefix, suffix) = SelectionContext.Scope(@"前句。结论成立。当 \(0.25<x\) 时，结论", selection, "。后句。", "sentence", true);
         var material = SelectionContext.Build(selection, prefix, suffix, true, "fixture", 0, DateTimeOffset.UtcNow, true);
         Check(material.ContextText == @"当 \(0.25<x\) 时，结论成立。", "inline formula remains inside this exact source sentence");
-        Check(ReadingSpeech.Text(material, true) == material.ContextText && ReadingSpeech.Text(material, false) == selection,
-            "a context-dependent formula goes to speech only with context enabled");
+        Check(material.SelectedText == selection && !ReadingSpeech.HasFormula(material.SelectedText),
+            "surrounding formula context stays outside the selected text");
         Check(PublishedLanguage.MarkedContext(material) == @"当 \(0.25&lt;x\) 时，结论<selected>成立</selected>。",
             "language cards retain the marked occurrence and original formula");
         var soft = SelectionContext.Scope("上一段。\n\nA line\nwith ", @"\(f(x)=1.5\)", " is valid. Next.", "sentence", true);
