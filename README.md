@@ -70,6 +70,8 @@ pwsh -NoProfile -File ./build.ps1 -BuildOutput D:/Artifacts/KnowledgeClipper/bui
 
 GraspMemoEdu 复用 `workflow` 中的浮点路由、选区、语言卡、摘录和问答编辑器。`web/floating` 将该程序集发布为浏览器可运行的 WebAssembly，`web/chat` 同时为 WebView2 和网页构建卡片编辑器。网站宿主提供当前账号的存储和模型连接。
 
+代码助手可以把已完成的对话作为「问」工作区的初始消息。打开已有对话时直接使用共享卡片编辑器，不自动发送新问题。代码选区使用同一工作流验证挖空范围，并以原始文本片段保留代码标点和缩进。
+
 选择一句或一段上下文时，公式按完整的数学内容保留。来源带有公式时，朗读使用同一段文字的数学读法。卡片和摘录保留可编辑的 LaTeX。公式朗读按需加载 KaTeX 和 MathCAT 的中英文规则。桌面用 Node 调用相同模块。
 
 桌面和站点语音使用 MiMo `mimo-v2.5-tts`，朗读指令按最终读出的文字选择语言。桌面音色、历史录音兼容和真实模型验证见[中英文朗读](docs/pronunciation.md)。
