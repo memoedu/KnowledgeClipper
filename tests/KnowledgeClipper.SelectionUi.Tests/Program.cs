@@ -17,7 +17,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Contains("--excerpt") || args.Contains("--images") || args.Contains("--export-destinations") || args.Contains("--floating-settings") || args.Contains("--multi-image") || args.Contains("--original-image-previews"))
+        if (args.Contains("--excerpt") || args.Contains("--images") || args.Contains("--export-destinations") || args.Contains("--floating-settings") || args.Contains("--multi-image") || args.Contains("--original-image-previews") || args.Contains("--quick-capture"))
         {
             if (Environment.GetEnvironmentVariable("KNOWLEDGECLIPPER_ISOLATED_UI_TEST") != "1")
                 throw new InvalidOperationException("Run excerpt UI checks with tools/Invoke-IsolatedDesktopTest.ps1.");
@@ -46,6 +46,7 @@ internal static class Program
         if (args.Length == 3 && args[2] == "--images") { await ImageUiChecks.RunAsync(args[0], args[1]); return; }
         if (args.Length == 3 && args[2] == "--export-destinations") { await ExportDestinationChecks.RunAsync(args[0], args[1]); return; }
         if (args.Length == 3 && args[2] == "--floating-settings") { await FloatingSettingsChecks.RunAsync(args[0], args[1]); return; }
+        if (args.Length == 3 && args[2] == "--quick-capture") { await QuickCaptureChecks.RunAsync(assembly, args[0], args[1]); return; }
         if (args.Length == 3 && args[2] == "--multi-image") { await MultiImageUiChecks.RunAsync(args[1]); return; }
         if (args.Length == 3 && args[2] == "--original-image-previews") { await OriginalImagePreviewChecks.RunAsync(args[0], args[1]); return; }
         if (args.Length != 2) throw new ArgumentException("SelectionUi.Tests <project-root> <receipt-path>");

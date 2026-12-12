@@ -28,9 +28,12 @@ internal sealed partial class BoundClipperForm
     private bool languageWindowShown;
     private LanguageSettingsForm languageSettingsForm;
     private ExcerptDestinationForm excerptDestinationForm;
+    private ExcerptQuickCaptureForm quickCaptureForm;
     private const int ExcerptDestinationHotkeyId = 0x4B43;
     private const int ReplayLastHotkeyId = 0x4B44;
     private const int OcrHotkeyId = 0x4B45;
+    private const int QuickCaptureHotkeyId = 0x4B46;
+    private const string QuickCaptureShortcut = "Ctrl+Alt+N";
     [DllImport("user32.dll", SetLastError = true)] private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint virtualKey);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr window, int id);
     private bool excerptDestinationHotkeyRegistered;
@@ -38,6 +41,8 @@ internal sealed partial class BoundClipperForm
     private bool replayLastHotkeyRegistered;
     private IntPtr replayLastHotkeyHandle;
     private IntPtr ocrHotkeyHandle;
+    private IntPtr quickCaptureHotkeyHandle;
+    private ToolStripMenuItem quickCaptureItem;
     private AnkiPendingQueue ankiPending;
     private readonly HttpClient pendingAnkiHttp = new();
     private readonly CancellationTokenSource pendingAnkiLifetime = new();
@@ -112,17 +117,22 @@ internal sealed partial class BoundClipperForm
         imageDotItem.Click += (_, _) => languageFlow.SaveSettings(languageFlow.Settings with { ClipboardImageDotEnabled = imageDotItem.Checked });
         var destinationItem = new ToolStripMenuItem("原文摘录目标…") { Name = "knowledge-clipper.desktop.menu.excerpt-destination" };
         destinationItem.Click += (_, _) => ShowExcerptDestination();
+        quickCaptureItem = new ToolStripMenuItem("录入待处理队列…") { Name = "knowledge-clipper.desktop.menu.quick-capture" };
+        quickCaptureItem.Click += (_, _) => ShowQuickCapture();
         var index = ContextMenuStrip.Items.IndexOf(originalItem) + 1;
         ContextMenuStrip.Items.Insert(index, textDotItem); ContextMenuStrip.Items.Insert(index + 1, imageDotItem);
         ContextMenuStrip.Items.Insert(index + 2, destinationItem);
-        HandleCreated += (_, _) => { BindExcerptDestinationHotkey(); BindOcrHotkey(); };
-        HandleDestroyed += (_, _) => { UnbindExcerptDestinationHotkey(); UnbindOcrHotkey(); };
+        ContextMenuStrip.Items.Insert(index + 3, quickCaptureItem);
+        HandleCreated += (_, _) => { BindExcerptDestinationHotkey(); BindOcrHotkey(); BindQuickCaptureHotkey(); };
+        HandleDestroyed += (_, _) => { UnbindExcerptDestinationHotkey(); UnbindOcrHotkey(); UnbindQuickCaptureHotkey(); };
         languageFlow.SettingsChanged += ApplyLanguageSettings;
         Shown += (_, _) => { languageWindowShown = true; ApplyGlobalSelectionSetting(); };
         ApplyLanguageSettings();
+        FormClosed += (_, _) => quickCaptureForm?.Close();
         FormClosed += (_, _) => { UnbindExcerptDestinationHotkey(); if (excerptDestinationForm != null && !excerptDestinationForm.IsDisposed) excerptDestinationForm.Close(); clipboardImageMonitor.Dispose(); clipboardImageDot.Dispose(); clipboardTextDot.Dispose(); selectionMonitor.Dispose(); selectionDot.Dispose(); historyFlow.Dispose(); imageFlow.Dispose(); languageFlow.Dispose(); excerptFlow.Dispose(); quickFeedbackPopup?.Dispose(); };
         SetStatus("选中文字后点语言或摘录", Color.FromArgb(38, 90, 150), Color.FromArgb(238, 245, 255));
         BindOcrHotkey();
+        BindQuickCaptureHotkey();
         _ = Task.Run(() => ImageOcrLauncher.CleanExpiredImages(config.WorkDirectory));
     }
 
@@ -200,6 +210,40 @@ internal sealed partial class BoundClipperForm
         if (ocrHotkeyHandle == IntPtr.Zero) return;
         UnregisterHotKey(ocrHotkeyHandle, OcrHotkeyId);
         ocrHotkeyHandle = IntPtr.Zero;
+    }
+
+    private void BindQuickCaptureHotkey()
+    {
+        if (!IsHandleCreated || IsDisposed || quickCaptureHotkeyHandle != IntPtr.Zero) return;
+        var shortcut = ExcerptHotkey.Parse(QuickCaptureShortcut);
+        if (RegisterHotKey(Handle, QuickCaptureHotkeyId, shortcut.Modifiers | 0x4000, shortcut.VirtualKey))
+        {
+            quickCaptureHotkeyHandle = Handle;
+            quickCaptureItem.ShortcutKeyDisplayString = QuickCaptureShortcut;
+        }
+        else
+            SetStatus(QuickCaptureShortcut + " 无法注册。可从托盘打开「录入待处理队列」。", Color.DarkRed, Color.MistyRose);
+    }
+
+    private void UnbindQuickCaptureHotkey()
+    {
+        if (quickCaptureHotkeyHandle == IntPtr.Zero) return;
+        UnregisterHotKey(quickCaptureHotkeyHandle, QuickCaptureHotkeyId);
+        quickCaptureHotkeyHandle = IntPtr.Zero;
+        quickCaptureItem.ShortcutKeyDisplayString = "";
+    }
+
+    private void ShowQuickCapture()
+    {
+        if (quickCaptureForm == null || quickCaptureForm.IsDisposed)
+        {
+            quickCaptureForm = new ExcerptQuickCaptureForm(text =>
+            {
+                var material = new CaptureMaterial(text, null, "unavailable", null, "快捷录入", 0, DateTimeOffset.UtcNow);
+                excerptFlow.StartPendingMaterial(material, languageFlow.Settings);
+            });
+        }
+        quickCaptureForm.FocusInput();
     }
 
     private async Task OpenRegionOcrAsync(ClipboardImageSnapshot snapshot = null)
