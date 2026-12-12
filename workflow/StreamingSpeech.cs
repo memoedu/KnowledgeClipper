@@ -44,7 +44,7 @@ public sealed class StreamingSpeech(string helperPath, string audioRoot) : IDisp
     }
 
     public Task SpeakAsync(ClipDraft draft, bool replay, Action changed, Action<int>? playerStarted = null) =>
-        SpeakTextAsync(draft, replay && draft.RecordedText != null ? draft.RecordedText : ReadingSpeech.Text(draft.Original, draft.Settings.ContextEnabled),
+        SpeakTextAsync(draft, replay && draft.RecordedText != null ? draft.RecordedText : draft.Original.SelectedText,
             SpeechPurpose.Selection, replay, changed, playerStarted);
 
     // The caller resolves word/context eligibility. Playback preserves the source

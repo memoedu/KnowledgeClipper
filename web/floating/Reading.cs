@@ -6,7 +6,8 @@ public sealed partial class BrowserSession
 {
     async Task Read(bool play, bool generate)
     {
-        var key = LanguageHistoryLookup.Key(material.SelectedText);
+        var text = material.SelectedText;
+        var key = LanguageHistoryLookup.Key(text);
         var records = await Port<LanguageHistoryCandidate[]>("history", key);
         var history = new LanguageHistoryMatch(records.Where(x => x.SessionId != draft.Id).ToArray());
         var sentence = material.LookupContextText ?? material.ContextText;
@@ -35,7 +36,6 @@ public sealed partial class BrowserSession
                         draft.ReusedSpeech = new(reuse.AudioSourceDraftId, reuse.AudioText, reuse.AudioSettings, reuse.AudioPath!);
                         draft.AudioPath = reuse.AudioPath;
                     } else {
-                        var text = ReadingSpeech.Text(material,settings.ContextEnabled);
                         var parts = ReadingSpeech.Parts(text);
                         var math = parts.Any(part => part.Math);
                         var voice = ReadingSpeech.VoiceSettings(text,settings);
@@ -75,7 +75,7 @@ public sealed partial class BrowserSession
             var candidate = new LanguageHistoryCandidate(draft.Id, draft.Id, draft.Lookup, pronunciation,
                 material.ContextText, draft.ReusedSpeech == null ? material.ContextText :
                     history.Candidates.FirstOrDefault(c => c.AudioSourceDraftId == draft.ReusedSpeech.SourceDraftId)?.AudioContextText,
-                draft.ReusedSpeech?.Text ?? ReadingSpeech.Text(material,settings.ContextEnabled), draft.ReusedSpeech?.Settings ?? settings, draft.AudioPath,
+                draft.ReusedSpeech?.Text ?? text, draft.ReusedSpeech?.Settings ?? settings, draft.AudioPath,
                 draft.ReusedSpeech?.SourceDraftId ?? draft.Id, draft.AudioPath != null, languageCards.Any(c => receipts.ContainsKey(c.Id)));
             await Port<bool>("remember", new { key, candidate });
         }

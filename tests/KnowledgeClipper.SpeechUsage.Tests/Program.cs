@@ -65,6 +65,13 @@ using (var speech = new StreamingSpeech(Path.Combine(AppContext.BaseDirectory, "
     var draft = new ClipDraft { Id = Guid.NewGuid().ToString("N") };
     await speech.SpeakAsync(draft, false, () => { });
     Check(draft.SpeechError == null && File.ReadAllText(draft.AudioPath!) == "selected", "Default transport reads selection");
+    var contextual = new ClipDraft { Id = Guid.NewGuid().ToString("N"),
+        Original = new("selected region", @"An earlier sentence. Given \(x^2=4\), the selected region ends here. Another sentence."),
+        Settings = settings with { ContextEnabled = true } };
+    await speech.SpeakAsync(contextual, false, () => { });
+    Check(contextual.SpeechError == null && contextual.RecordedText == "selected region" &&
+        File.ReadAllText(contextual.AudioPath!) == "selected region",
+        "Context containing a formula never expands the text sent to the speech helper");
     var selectionAudio = draft.AudioPath;
     await speech.SpeakTextAsync(draft, "the complete sentence", SpeechPurpose.Sentence, false, () => { });
     Check(draft.SpeechError == null && draft.AudioPath == selectionAudio, "Sentence keeps default AudioPath");

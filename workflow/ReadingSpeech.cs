@@ -22,9 +22,6 @@ public static class ReadingSpeech
         if (from < text.Length) parts.Add(new(text[from..], false));
         return parts.ToArray();
     }
-    public static string Text(CaptureMaterial material, bool contextEnabled) =>
-        contextEnabled && material.ContextText is { } context && HasFormula(context) ? context : material.SelectedText;
-
     public static LanguageSettings VoiceSettings(string text, LanguageSettings settings)
     {
         if (!settings.AutoVoice) return settings;
