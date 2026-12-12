@@ -83,7 +83,17 @@ public sealed partial class BrowserSession(BrowserOptions options)
             Practice = settings.Practice, Input = new("selection-dot", route.Intent, ReadRequested: settings.LanguageAutoRead && route.Intent == "language") };
         screen = source.IsImage ? "images" : route.Intent;
         if (!source.IsImage) Enter();
-        deferredAuto = !route.CollectImages;
+        if (options.Dialogue is { } dialogue)
+        {
+            if (options.Action != "ask" || source.IsImage || dialogue.Length == 0 || dialogue.Any(turn =>
+                turn.Role is not ("user" or "assistant") || string.IsNullOrWhiteSpace(turn.Text)))
+                throw new InvalidDataException("对话内容无效。");
+            draft.Chat!.Input = "";
+            draft.Chat.Messages.AddRange(dialogue.Select(turn => new ChatMessage {
+                Role = turn.Role, Parts = [new("text", turn.Text)]
+            }));
+        }
+        deferredAuto = options.Dialogue == null && !route.CollectImages;
         await Persist();
     }
 

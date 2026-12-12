@@ -13,6 +13,10 @@ const invoke=(op,input)=>new Promise((resolve,reject)=>{
   const id=++sequence;waiters.set(id,{resolve,reject});channel.postMessage({id,op,input});
 });
 const dotnet=(name,...args)=>DotNet.invokeMethodAsync('KnowledgeClipper.Browser',name,...args);
+window.knowledgeClipperSplitCloze=async(source,start,length)=>{
+  await (boot??=Blazor.start());
+  return JSON.parse(await dotnet('SplitCloze',source,start,length));
+};
 async function image(digest){
   if(urls.has(digest))return urls.get(digest);
   if(!imageLoads.has(digest))imageLoads.set(digest,(async()=>{

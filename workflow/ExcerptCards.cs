@@ -67,6 +67,24 @@ public sealed class ExcerptStore(string root)
 public static class ExcerptCloze
 {
     private static readonly Regex Markup = new(@"\{\{c1::(?<text>(?:(?!\{\{|\}\}|::).)+)(?:::(?<hint>(?:(?!\{\{|\}\}).)*))?\}\}", RegexOptions.Singleline);
+    static void ValidateRange(string source, ClozeRange range)
+    {
+        if (range.Start < 0 || range.Length <= 0 || range.Start > source.Length - range.Length ||
+            range.Start > 0 && char.IsLowSurrogate(source[range.Start]) ||
+            range.Start + range.Length < source.Length && char.IsLowSurrogate(source[range.Start + range.Length]))
+            throw new InvalidDataException("挖空位置无效，请重新选择文字。");
+    }
+
+    // Structured consumers can use literal code, including characters reserved by Anki markup.
+    public static (string Before, string Answer, string After) Split(string source, ClozeRange range)
+    {
+        ValidateRange(source, range);
+        var end = range.Start + range.Length;
+        var answer = source[range.Start..end];
+        if (string.IsNullOrWhiteSpace(answer)) throw new InvalidDataException("请选择包含文字的挖空范围。");
+        return (source[..range.Start], answer, source[end..]);
+    }
+
     public static string Render(string source, IEnumerable<ClozeRange> ranges)
     {
         if (string.IsNullOrWhiteSpace(source)) throw new InvalidDataException("正面不能为空。");
@@ -76,10 +94,7 @@ public static class ExcerptCloze
         var merged = new List<ClozeRange>();
         foreach (var range in ordered)
         {
-            if (range.Start < 0 || range.Length <= 0 || range.Start > source.Length - range.Length ||
-                range.Start > 0 && char.IsLowSurrogate(source[range.Start]) ||
-                range.Start + range.Length < source.Length && char.IsLowSurrogate(source[range.Start + range.Length]))
-                throw new InvalidDataException("挖空位置无效，请重新选择文字。");
+            ValidateRange(source, range);
             if (merged.LastOrDefault() is { } previous && range.Start < previous.Start + previous.Length)
                 merged[^1] = new(previous.Start, Math.Max(previous.Start + previous.Length, range.Start + range.Length) - previous.Start);
             else merged.Add(range);
