@@ -31,13 +31,13 @@ function prepareEditor() {
   editor = node('iframe');
   editor.hidden = true;
   editor.title = tx('问答与卡片编辑', 'Conversation and card editor');
-  editor.src = './chat/index.html';
+  editor.src = './chat/index.html' + location.search;
   root.append(editor);
 }
 // The editor already owns the text being typed. Publishing a working view disables
 // the composer, and replaying an older checkpoint can reset a controlled textarea.
 let pendingEdits=0, queuedEdit;
-function update(raw){
+function update(raw,checkpoint=false){
   if(closed)return;
   view=typeof raw==='string'?JSON.parse(raw):raw;
   if(view.chat&&pendingEdits&&view.shared.working)return;
@@ -56,7 +56,7 @@ function update(raw){
     const next=view.chat;
     const hashes=new Set([...next.attachments.map(i=>i.sha256),...next.messages.flatMap(m=>m.parts.flatMap(p=>p.image?[p.image.sha256]:[])),
       ...[next.cardPreview?.front||'',next.cardPreview?.back||''].flatMap(v=>[...v.matchAll(/clipper-media\.local\/([a-f0-9]{64})/g)].map(m=>m[1]))]);
-    void Promise.all([...hashes].map(image)).then(()=>{if(!pendingEdits&&view?.chat===next)listeners.forEach(handler=>handler({data:next}));}).catch(fail);
+    void Promise.all([...hashes].map(image)).then(()=>{if(!pendingEdits&&view?.chat===next)listeners.forEach(handler=>handler({data:next,checkpoint}));}).catch(fail);
     return;
   }
   // Keep native text selection and IME composition intact during background operations.
@@ -81,7 +81,7 @@ function command(command,payload={}){
     let raw;
     try{raw=await dotnet('Command',JSON.stringify({command,...(edit?.payload??payload)}));}
     finally{if(editing)pendingEdits--;}
-    update(raw);return raw;
+    update(raw,editing);return raw;
   };
   if(command==='stop')return work();
   const job=pipeline.then(work);

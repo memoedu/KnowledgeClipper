@@ -1,4 +1,5 @@
 import React, { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { AssistantRuntimeProvider, ThreadPrimitive, MessagePrimitive, useExternalStoreRuntime, useAuiState, type ThreadMessageLike } from '@assistant-ui/react';
 import { StreamdownTextPrimitive } from '@assistant-ui/react-streamdown';
@@ -90,9 +91,9 @@ function CardEditor({card,state,onIntegrate}:{card:Card;state:State;onIntegrate:
   const previewElement=useRef<HTMLElement>(null);
   const preview=state.cardPreview?.cardId===card.id&&state.cardPreview.revision===card.revision?state.cardPreview:undefined;
   useEffect(()=>{if(preview)previewElement.current?.scrollIntoView({block:'nearest'});},[preview?.cardId,preview?.revision]);
-  useEffect(()=>{setFront(card.front);setBack(card.back);setType(card.typeId);},[card.id,card.front,card.back,card.typeId]);
-  useEffect(()=>{setAnnotation(card.annotation||'');},[card.id,card.annotation]);
-  useEffect(()=>{setFrontAnnotation(card.frontAnnotation||'');},[card.id,card.frontAnnotation]);
+  useLayoutEffect(()=>{setFront(card.front);setBack(card.back);setType(card.typeId);},[card.id,card.front,card.back,card.typeId]);
+  useLayoutEffect(()=>{setAnnotation(card.annotation||'');},[card.id,card.annotation]);
+  useLayoutEffect(()=>{setFrontAnnotation(card.frontAnnotation||'');},[card.id,card.frontAnnotation]);
   const editFace=(side:'front'|'back',text:string)=>{if(side==='front')setFront(text);else setBack(text);send('editCard',{cardId:card.id,[side]:text});};
   const frozen=!!card.exportDraftId;
   const auxiliary=state.auxiliary;
@@ -209,17 +210,20 @@ function App(){
     };
     document.addEventListener('copy',copy);return()=>document.removeEventListener('copy',copy);
   },[]);
-  useEffect(()=>{const receive=(e:{data:unknown})=>{
+  useEffect(()=>{const receive=(e:{data:unknown;checkpoint?:boolean})=>{
     receiveCommandAck(e.data);
     const next=e.data as State;if(!next.draftId)return;
     setCommandConversation(next.conversationId||'main');
-    setState(previous=>{
+    const apply=()=>setState(previous=>{
       // Only changed items acquire a new object; this keeps long Markdown messages mounted.
       const byId=new Map(previous.messages.map(m=>[m.id,m]));
       next.messages=next.messages.map(m=>{const old=byId.get(m.id);return old&&JSON.stringify(old)===JSON.stringify(m)?old:m;});
       if(previous.draftId!==next.draftId||previous.conversationId!==next.conversationId||previous.input!==next.input)setInput(next.input);
       return next;
     });
+    // The browser bridge has already discarded superseded checkpoints. Finish
+    // syncing this one before another keystroke can overtake the card effects.
+    if(e.checkpoint)flushSync(apply);else apply();
   };const transport=host();transport?.addEventListener('message',receive);send('ready');
     return()=>transport?.removeEventListener('message',receive);},[]);
   const card=state.cards.find(c=>c.id===active)||state.cards.at(-1);
