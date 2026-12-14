@@ -68,7 +68,7 @@ pwsh -NoProfile -File ./build.ps1 -BuildOutput D:/Artifacts/KnowledgeClipper/bui
 
 ## 网站中的浮点操作
 
-GraspMemoEdu 复用 `workflow` 中的浮点路由、选区、语言卡、摘录和问答编辑器。`web/floating` 将该程序集发布为浏览器可运行的 WebAssembly，`web/chat` 同时为 WebView2 和网页构建卡片编辑器。网站宿主提供当前账号的存储和模型连接。
+GraspMemoEdu 复用 `workflow` 中的浮点路由、选区、语言卡、摘录和问答编辑器。`web/floating` 将该程序集发布为浏览器可运行的 WebAssembly，`web/chat` 同时为 WebView2 和网页构建卡片编辑器。网站宿主提供当前账号的存储和模型连接。网页问答、卡片和批注在后台保存草稿。连续输入时，同一字段排队等待写入的内容只保留最新值，保存期间可继续输入和使用中文输入法。
 
 代码助手可以把已完成的对话作为「问」工作区的初始消息。打开已有对话时直接使用共享卡片编辑器，不自动发送新问题。代码选区使用同一工作流验证挖空范围，并以原始文本片段保留代码标点和缩进。
 

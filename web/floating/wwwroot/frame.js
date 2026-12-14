@@ -34,15 +34,20 @@ function prepareEditor() {
   editor.src = './chat/index.html';
   root.append(editor);
 }
+// The editor already owns the text being typed. Publishing a working view disables
+// the composer, and replaying an older checkpoint can reset a controlled textarea.
+let pendingEdits=0, queuedEdit;
 function update(raw){
   if(closed)return;
   view=typeof raw==='string'?JSON.parse(raw):raw;
+  if(view.chat&&pendingEdits&&view.shared.working)return;
   if(background){void invoke('progress',view.shared).catch(()=>{});return;}
   if(view.shared.error||view.shared.speechError||view.shared.lookupError)
     notice.textContent=[view.shared.error,view.shared.speechError,view.shared.lookupError].filter(Boolean).join('\n');
   else notice.textContent=view.shared.status;
   root.setAttribute('aria-busy',String(view.shared.working));
   if(view.chat){
+    if(pendingEdits)return;
     prepareEditor();
     for (const child of [...root.children]) if (child !== editor) child.remove();
     root.className = 'chat';
@@ -51,7 +56,7 @@ function update(raw){
     const next=view.chat;
     const hashes=new Set([...next.attachments.map(i=>i.sha256),...next.messages.flatMap(m=>m.parts.flatMap(p=>p.image?[p.image.sha256]:[])),
       ...[next.cardPreview?.front||'',next.cardPreview?.back||''].flatMap(v=>[...v.matchAll(/clipper-media\.local\/([a-f0-9]{64})/g)].map(m=>m[1]))]);
-    void Promise.all([...hashes].map(image)).then(()=>{if(view?.chat===next)listeners.forEach(handler=>handler({data:next}));}).catch(fail);
+    void Promise.all([...hashes].map(image)).then(()=>{if(!pendingEdits&&view?.chat===next)listeners.forEach(handler=>handler({data:next}));}).catch(fail);
     return;
   }
   // Keep native text selection and IME composition intact during background operations.
@@ -59,11 +64,28 @@ function update(raw){
   root.className='';editor=null;render(view);
 }
 function command(command,payload={}){
+  const editing=command==='input'||command==='editCard';
+  // Collapse only consecutive edits still waiting for the previous write. An
+  // action, a different field or a conversation switch always keeps its place.
+  const key=editing&&!payload.clientCommandId
+    ?JSON.stringify([command,payload.conversationId,payload.cardId,Object.keys(payload).sort()]):null;
+  if(key&&queuedEdit?.key===key){
+    queuedEdit.payload=payload;
+    return queuedEdit.job;
+  }
+  const edit=key?{key,payload}:null;
+  queuedEdit=edit;
+  if(editing)pendingEdits++;
   const work=async()=>{
-    const raw=await dotnet('Command',JSON.stringify({command,...payload}));update(raw);return raw;
+    if(queuedEdit===edit)queuedEdit=null;
+    let raw;
+    try{raw=await dotnet('Command',JSON.stringify({command,...(edit?.payload??payload)}));}
+    finally{if(editing)pendingEdits--;}
+    update(raw);return raw;
   };
   if(command==='stop')return work();
   const job=pipeline.then(work);
+  if(edit)edit.job=job;
   pipeline=job.catch(fail);return job;
 }
 function choose(multiple=true){
@@ -83,7 +105,7 @@ window.knowledgeClipperEditor={
   async postMessage(message){
     try{
       const {command:name,...payload}=message;
-      if(name==='ready'){if(view?.chat)listeners.forEach(handler=>handler({data:view.chat}));return;}
+      if(name==='ready'){if(!pendingEdits&&view?.chat)listeners.forEach(handler=>handler({data:view.chat}));return;}
       if(['attach','cardImage','pasteImage','pasteImageData'].includes(name)){
         let images;
         if(name==='pasteImageData')images=await Promise.all(payload.images.map(data=>png(blobFrom(data,''))));
