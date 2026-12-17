@@ -6,6 +6,7 @@ public sealed partial class BrowserSession(BrowserOptions options)
 {
     const string Defaults = "/modes", Overrides = "/user-modes", Data = "/clips";
     readonly LanguageSettings settings = FloatingSettings.Read(options.Values) with {
+        AnkiRootDeck = DeckRouting.DefaultRoot,
         ApiBaseUrl = "https://clipper.invalid", Model = options.Model, ImageModel = options.ImageModel ?? options.Model };
     readonly HttpClient http = new(new Transport()) { Timeout = Timeout.InfiniteTimeSpan };
     readonly DraftStore drafts = new(Data);
@@ -205,7 +206,7 @@ public sealed partial class BrowserSession(BrowserOptions options)
     }
 
     async Task SaveFields(string id, string kind, string type, string front, string back, IEnumerable<ImageAsset>? frontImages = null,
-        IEnumerable<ImageAsset>? backImages = null, string? audio = null)
+        IEnumerable<ImageAsset>? backImages = null, string? audio = null, CardComposition? card = null, ClipDraft? origin = null)
     {
         if (receipts.ContainsKey(id)) return;
         object[] Media(IEnumerable<ImageAsset>? assets, string side) => (assets ?? []).Select(a => (object)new { side,
@@ -215,7 +216,12 @@ public sealed partial class BrowserSession(BrowserOptions options)
             var recording = await Port<JsonElement>("recording", audio);
             if (recording.ValueKind == JsonValueKind.Object) attachments.Add(recording);
         }
-        await Port<bool>("save", new { id, kind, type_id = type, front, back, media = attachments });
+        var path = origin == null ? DeckRouting.QuestionPath(draft) :
+            DeckRouting.Resolve(origin, [origin.Practice == PracticeChoice.Writing ? 1 : 0]).Deck.Split("::", StringSplitOptions.TrimEntries);
+        await Port<bool>("save", kind == "card"
+            ? (object)new { id, kind, type_id = type, front, back, media = attachments, path,
+                point_ids = new[] { Guid.Parse(id) }, mnemonic = card?.Mnemonic ?? "", note = card?.Note ?? "" }
+            : new { id, kind, type_id = type, front, back, media = attachments });
         receipts[id] = "已保存到个人自由学习";
     }
 
@@ -228,7 +234,7 @@ public sealed partial class BrowserSession(BrowserOptions options)
         } else {
             var cloze = f.Kind == ExcerptCardKind.Cloze;
             await SaveFields(id, "card", cloze ? "excerpt-cloze" : item.ModeId!, cloze ? ExcerptCloze.Question(f.Front) : f.Front,
-                cloze ? ExcerptCloze.Answer(f.Front) + (f.Back.Length > 0 ? "\n" + f.Back : "") : f.Back, f.FrontImages, f.BackImages);
+                cloze ? ExcerptCloze.Answer(f.Front) + (f.Back.Length > 0 ? "\n" + f.Back : "") : f.Back, f.FrontImages, f.BackImages, origin: item);
         }
         item.ImportState = ImportState.Verified; excerpts.Cards.Save(item);
     }

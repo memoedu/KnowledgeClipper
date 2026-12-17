@@ -304,7 +304,22 @@ internal sealed partial class LanguageDesktopFlow : IDisposable
         }
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         contentTasks.Add(draft.Id, completion.Task);
-        try { await ProcessCoreAsync(draft, form, needsInput); }
+        try
+        {
+            await ProcessCoreAsync(draft, form, needsInput);
+            if (form != null && draft.Settings.AutoSyncStudyCards && draft.ContentError == null &&
+                draft.Route?.OutputKind is "language" or "translation" && !ExportRouting.Frozen(draft) &&
+                draft.Times.ContainsKey("previewReady"))
+            {
+                try
+                {
+                    await FloatingQuickImport.LanguageOrQuestionAsync(draft, store, LanguageGraspMemoEdu.Router(http, dataRoot),
+                        () => Changed(draft, form), lifetime.Token);
+                }
+                catch (Exception ex) { draft.ImportError = ex.Message; }
+                Changed(draft, form);
+            }
+        }
         finally { contentTasks.Remove(draft.Id); completion.TrySetResult(); }
     }
 

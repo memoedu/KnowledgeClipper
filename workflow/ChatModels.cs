@@ -60,6 +60,13 @@ public sealed class PromptSnapshot
 
 public sealed class CardComposition
 {
+    public string Mnemonic { get; set; } = "";
+    public string Note { get; set; } = "";
+    public string? SyncAccount { get; set; }
+    public string? SyncDigest { get; set; }
+    public string? PendingDigest { get; set; }
+    public int? SyncedRevision { get; set; }
+    public string? SyncError { get; set; }
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string TypeId { get; set; } = "fast-answer";
     public List<string> FrontSources { get; set; } = [];
@@ -81,7 +88,7 @@ public sealed class CardComposition
 public sealed record CardEditSnapshot(string Front, string Back, string TypeId, string[] FrontSources,
     string[] BackSources, bool ManuallyEdited, bool SourcesChanged, string Annotation = "", bool AnnotationEnabled = false,
     CardUndoAddition[]? AddedCards = null, string FrontAnnotation = "", bool FrontAnnotationEnabled = false,
-    CardRedoAddition[]? RestoreCards = null);
+    CardRedoAddition[]? RestoreCards = null, string Mnemonic = "", string Note = "");
 public sealed record CardUndoAddition(string Id, string Fingerprint);
 public sealed record CardRedoAddition(CardComposition Card, int Index);
 

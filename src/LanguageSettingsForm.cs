@@ -289,6 +289,9 @@ internal sealed class LanguageSettingsForm : Form
         };
         Add("", studyConnect);
         Add("默认导出", useStudyByDefault);
+        var syncCards = new CheckBox { AutoSize = true, Text = "完整新卡自动保存到网站，保留原文摘录去向",
+            Checked = value.AutoSyncStudyCards };
+        Add("自动导入", syncCards);
         Add("默认规则", new Label { AutoSize = true, ForeColor = Color.DimGray,
             Text = "可为每种模式单独选择导出对象。使用默认值时，绑定后导入网站，未绑定时语言制卡导入 Anki，其他模式导入 RemNote。已确认的导出目标保持固定。" });
         Add("RemNote 目录", new Label { AutoSize = true, ForeColor = Color.DimGray,
@@ -514,6 +517,7 @@ internal sealed class LanguageSettingsForm : Form
                     OriginalExcerptHotkey = excerptHotkey.Text.Trim(),
                     ReplayLastHotkey = replayHotkey.Text.Trim(),
                     DefaultToGraspMemoEdu = useStudyByDefault.Enabled ? useStudyByDefault.Checked : studyDefault,
+                    AutoSyncStudyCards = syncCards.Checked,
                     ModeDestinations = modeDestinations, RemNoteSdkEndpoint = remNoteEndpoint.Text.Trim(),
                     ExcerptDeckPath = excerptDeck.Text.Trim(), ExcerptModesDirectory = excerptModes.Text.Trim(),
                     OcrDefaultRoute = ((MaterialRoute)ocrRoute.SelectedItem).Id,

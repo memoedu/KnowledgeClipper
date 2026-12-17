@@ -178,7 +178,15 @@ public static class ExcerptCards
         if (draft.ConfirmedNote != null) throw new InvalidOperationException("已确认导入的卡片内容已固定，请另建手动卡。");
         var old = draft.Excerpt!;
         var fields = old with { Front = front, Back = back, ClozeSource = front == old.Front ? old.ClozeSource : null, Ranges = front == old.Front ? old.Ranges : null };
-        Validate(fields); draft.Excerpt = fields; store.Cards.Save(draft);
+        Validate(fields);
+        if (draft.ExcerptSync != null)
+        {
+            if (fields.Kind != ExcerptCardKind.Cloze && string.IsNullOrWhiteSpace(back) && fields.BackImages.Length == 0)
+                throw new InvalidOperationException("已同步卡片的反面不能为空。");
+            draft.ExcerptSync.Revision++;
+            draft.ImportState = ImportState.Unconfirmed;
+        }
+        draft.Excerpt = fields; store.Cards.Save(draft);
     }
     public static ClipDraft Cloze(ExcerptSession session, ExcerptStore store, int start, int length)
     {

@@ -168,7 +168,7 @@ public sealed partial class BrowserSession
         var front = ChatMarkdown.BackWithAnnotation(card.Front,card.FrontAnnotation);
         var back = ChatMarkdown.BackWithAnnotation(card.Back,card.Annotation);
         ChatMarkdown.Render(card.Front,card.Back,assets,card.Annotation,card.FrontAnnotation);
-        await SaveFields(card.Id, "card", card.TypeId, front, back, ChatMarkdown.ReferencedImages(front,assets), ChatMarkdown.ReferencedImages(back,assets));
+        await SaveFields(card.Id, "card", card.TypeId, front, back, ChatMarkdown.ReferencedImages(front,assets), ChatMarkdown.ReferencedImages(back,assets), card: card);
         card.ExportDraftId = card.Id;
     }
 }

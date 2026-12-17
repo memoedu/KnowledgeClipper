@@ -101,6 +101,6 @@ public sealed partial class BrowserSession
         var frontImages = ChatMarkdown.ReferencedImages(front, collection).ToList();
         if (material.FrontImage is { } primary && frontImages.All(i => i.Sha256 != primary.Sha256)) frontImages.Insert(0, primary);
         await SaveFields(child.Id, "card", child.ModeId!, front, back, frontImages, ChatMarkdown.ReferencedImages(back, collection),
-            child.Practice == PracticeChoice.Reading ? draft.AudioPath : null);
+            child.Practice == PracticeChoice.Reading ? draft.AudioPath : null, origin: child);
     }
 }

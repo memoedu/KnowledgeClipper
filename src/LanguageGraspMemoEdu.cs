@@ -18,6 +18,10 @@ internal static class LanguageGraspMemoEdu
 
     internal static bool HasBinding(string root) => File.Exists(CredentialPath(root));
 
+    internal static Task SyncCardAsync(string root, ClipDraft parent, CardComposition card, Action checkpoint) =>
+        GraspMemoEduExport.SyncCardAsync(Http, Load(root) ?? throw new InvalidOperationException("请先在导出设置绑定网站。"),
+            parent, card, checkpoint);
+
     internal static CardImportRouter Router(HttpClient other, string root) => new(other, Http, () => Load(root));
 
     internal static async Task<string> ImportStudyAsync(StudyAuthoringDraft draft, GraspMemoEduAccount account, CancellationToken ct)

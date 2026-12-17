@@ -75,7 +75,15 @@ internal sealed class ExcerptDraftForm : Form
         FormClosing += (_, e) =>
         {
             if (busy && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; notice.Text = "正在处理卡片，请等待完成后关闭。"; return; }
-            try { SaveManual(); SaveEdits(); }
+            try
+            {
+                SaveManual(); SaveEdits();
+                if (syncIds.Count > 0 && e.CloseReason == CloseReason.UserClosing)
+                {
+                    e.Cancel = true;
+                    BeginInvoke((Action)(async () => { await SyncPendingAsync(); if (!IsDisposed) Close(); }));
+                }
+            }
             catch (Exception ex) { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; notice.Text = "草稿未保存：" + ex.Message; } }
         };
         FormClosed += (_, _) => { lifetime.Cancel(); lifetime.Dispose(); saveTimer.Dispose(); };
@@ -116,8 +124,38 @@ internal sealed class ExcerptDraftForm : Form
     private void Mutate(Action action)
     {
         if (busy) return;
-        try { SaveEdits(); action(); RefreshCards(); ShowLastCard(); notice.Text = "草稿已保存。"; }
+        try { var count = Session.Cards.Count; SaveEdits(); action(); RefreshCards(); ShowLastCard(); notice.Text = "草稿已保存。"; SyncNewCards(count); }
         catch (Exception ex) { notice.Text = ex.Message; }
+    }
+    private readonly HashSet<string> syncIds = new();
+    private int syncEpoch;
+    internal void SyncNewCards(int start)
+    {
+        if (!Session.Settings.AutoSyncStudyCards) return;
+        foreach (var link in Session.Cards.Skip(start)) Schedule(link.Id);
+    }
+    private async void Schedule(string id)
+    {
+        if (loading || !Session.Settings.AutoSyncStudyCards) return;
+        syncIds.Add(id);
+        var epoch = ++syncEpoch;
+        await Task.Delay(1200);
+        if (!IsDisposed && !busy && syncEpoch == epoch) await SyncPendingAsync();
+    }
+    private async Task SyncPendingAsync()
+    {
+        try
+        {
+            syncEpoch++;
+            SaveEdits();
+            var ids = Session.Cards.Where(c => c.SupersededBy == null && syncIds.Contains(c.Id))
+                .Select(c => ExcerptCards.Get(Session, store, c.Id)).Where(d => d.ImportState != ImportState.Verified &&
+                    !ExportRouting.Frozen(d) && ExportRouting.For(d) == ExportDestination.GraspMemoEdu)
+                .Select(d => d.Id).ToArray();
+            syncIds.Clear();
+            if (ids.Length > 0) await ImportAsync(ids);
+        }
+        catch (Exception ex) { syncIds.Clear(); notice.Text = ex.Message; }
     }
     private void SaveEdits()
     {
@@ -140,6 +178,7 @@ internal sealed class ExcerptDraftForm : Form
         catch (Exception ex) { notice.Text = ex.Message; return; }
         SetBusy(true);
         var errors = new List<string>();
+        var count = Session.Cards.Count;
         try
         {
             foreach (var mode in chosen)
@@ -151,7 +190,7 @@ internal sealed class ExcerptDraftForm : Form
             }
             notice.Text = errors.Count == 0 ? "制卡完成，每张卡可独立编辑和导入。" : string.Join("\n", errors);
         }
-        finally { if (!IsDisposed) SetBusy(false); }
+        finally { if (!IsDisposed) { SetBusy(false); SyncNewCards(count); } }
     }
     private async Task ImportAsync(string[] ids)
     {
@@ -219,6 +258,8 @@ internal sealed class ExcerptDraftForm : Form
                 if (fields.BackImages.Length > 0) { back.ReadOnly = true; back.Visible = fields.Back.Length > 0; }
                 if (fields.HasImages && fields.BackImages.Length == 0) back.Height = 220;
                 edits[link.Id] = (front, back);
+                front.TextChanged += (_, _) => Schedule(link.Id);
+                back.TextChanged += (_, _) => Schedule(link.Id);
                 if (fields.Kind == ExcerptCardKind.Cloze)
                 {
                     panel.Controls.Add(new Label { Text = "反面预览", AutoSize = true });

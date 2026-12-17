@@ -91,7 +91,8 @@ public static class HistoryRecords
         var cards = draft.Chat!.Compositions.Where(HasComposition).ToArray();
         var children = cards.Select(c => c.ExportDraftId == null ? null : c.ExportDraftId == draft.Id ? draft : store.Find(c.ExportDraftId)).ToArray();
         var rounds = draft.Chat.Messages.Count(m => m.Role == "user");
-        return $"问答 {rounds} 轮 · 共 {cards.Length} 张 · 已导入 {children.Count(c => c?.ImportState == ImportState.Verified)} 张" +
+        var synced = cards.Count(c => c.SyncDigest != null && c.SyncedRevision == c.Revision);
+        return $"问答 {rounds} 轮 · 共 {cards.Length} 张 · 已导入 {synced + children.Count(c => c?.ImportState == ImportState.Verified)} 张" +
             (children.Any(c => c?.AwaitingAnki == true) ? " · 等待 Anki 打开后自动导入" : "") +
             (children.Any(c => c?.ImportState == ImportState.Unknown || c?.ImportError != null) ? " · 部分卡片待核对" : "");
     }
@@ -143,7 +144,8 @@ public static class HistoryRecords
         if (draft.Chat != null)
         {
             foreach (var card in draft.Chat.Compositions.Where(HasComposition))
-                yield return card.ExportDraftId == null ? ImportState.Unconfirmed : drafts.Find(card.ExportDraftId)?.ImportState ?? ImportState.Unknown;
+                yield return card.SyncDigest != null && card.SyncedRevision == card.Revision ? ImportState.Verified :
+                    card.ExportDraftId == null ? ImportState.Unconfirmed : drafts.Find(card.ExportDraftId)?.ImportState ?? ImportState.Unknown;
             if (Kind(draft) == "问答") yield break; // Legacy rows already restored into these same compositions.
         }
         if (draft.ModeCards.Count > 0)

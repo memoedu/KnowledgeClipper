@@ -117,6 +117,30 @@ Check(transport.Posts == 1 && transport.Reads == 1 && ExcerptCards.Get(studySess
 Check(transport.Item.GetProperty("kind").GetString() == "excerpt" && transport.Item.GetProperty("front").GetString() == material.SelectedText
     && transport.Item.GetProperty("source").GetProperty("title").GetString() == material.SourceTitle, "website payload preserves excerpt and source");
 
+var parent = new ClipDraft { Original = material, Material = material, Configuration = configuration, Chat = new(),
+    Settings = new() { AnkiRootDeck = "学习::工具", AutoSyncStudyCards = true } };
+var editable = new CardComposition { Front = "Q", Back = "A", SyncAccount = account.LearnerId };
+ChatComposition.Edit(editable, "Q", "A", editable.TypeId, mnemonic: "共用", note: "本题");
+ChatComposition.Undo(editable);
+Check(editable.Mnemonic == "" && editable.Note == "", "notes participate in undo");
+ChatComposition.Redo(editable);
+var sync = new StudyTransport();
+using var syncHttp = new HttpClient(sync);
+Task Sync() => GraspMemoEduExport.SyncCardAsync(syncHttp, account, parent, editable, () => store.Save(parent));
+try { await Sync(); } catch (HttpRequestException) { }
+await Sync();
+Check(sync.Posts == 1 && sync.Reads == 1 && editable.SyncedRevision == editable.Revision &&
+    sync.Item.GetProperty("path").EnumerateArray().Select(x => x.GetString()).SequenceEqual(new[] { "学习", "工具", "问答" }) &&
+    sync.Item.GetProperty("mnemonic").GetString() == "共用" && sync.Item.GetProperty("note").GetString() == "本题",
+    "editable study card preserves nested path and both notes across receipt loss");
+var originalDigest = editable.SyncDigest;
+ChatComposition.Edit(editable, "Q", "edited", editable.TypeId);
+await Sync();
+Check(sync.Previous == originalDigest && sync.Item.GetProperty("id").GetGuid() == Guid.Parse(editable.Id)
+    && sync.Posts == 2 && editable.SyncedRevision == editable.Revision, "edits conditionally update the same study card");
+account = account with { LearnerId = "different" };
+await Reject(Sync, "account changes never reroute an edit");
+
 if (args.Length > 0) WorkflowJson.Save(args[0], new { passed = true, checks, fixtureRoot = root });
 Console.WriteLine($"PASS {checks.Count} quick import checks");
 
@@ -138,6 +162,7 @@ sealed class Importer : ICardImporter
 sealed class StudyTransport : HttpMessageHandler
 {
     private string? digest;
+    public string? Previous { get; private set; }
     public JsonElement Item { get; private set; }
     public int Posts { get; private set; }
     public int Reads { get; private set; }
@@ -151,6 +176,9 @@ sealed class StudyTransport : HttpMessageHandler
             using var parsed = JsonDocument.Parse(body);
             Item = parsed.RootElement.Clone();
             digest = GraspMemoEduExport.Hash(body);
+            Previous = request.Headers.IfMatch.SingleOrDefault()?.Tag.Trim('"');
+            if (Previous != null)
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { id = Item.GetProperty("id").GetGuid(), digest }) };
             throw new HttpRequestException("Fixture lost the response after saving.");
         }
         Reads++;

@@ -28,7 +28,8 @@ public static class ChatEditorCommands
                 bool? Enabled(string key) => command.TryGetProperty(key, out var value) ? value.GetBoolean() : null;
                 ChatComposition.Edit(card, Edited("front") ?? card.Front, Edited("back") ?? card.Back,
                     command.TryGetProperty("typeId", out var type) ? type.GetString() ?? card.TypeId : card.TypeId,
-                    Edited("annotation"), Enabled("annotationEnabled"), Edited("frontAnnotation"), Enabled("frontAnnotationEnabled"));
+                    Edited("annotation"), Enabled("annotationEnabled"), Edited("frontAnnotation"), Enabled("frontAnnotationEnabled"),
+                    Edited("mnemonic"), Edited("note"));
                 clearPreview = true;
                 break;
             case "move":
