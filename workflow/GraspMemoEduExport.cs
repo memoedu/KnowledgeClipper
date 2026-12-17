@@ -11,7 +11,12 @@ public sealed record GraspMemoEduAccount(string LearnerId, string DisplayName, s
 public sealed record GraspMemoEduMedia(string Side, string Mime, string Hash, string Path);
 public sealed record GraspMemoEduSource(string Text, string Context, string Title);
 public sealed record GraspMemoEduItem(Guid Id, string Kind, string TypeId, string Front, string Back,
-    GraspMemoEduSource Source, GraspMemoEduMedia[] Media);
+    GraspMemoEduSource Source, GraspMemoEduMedia[] Media)
+{
+    public string[]? Path { get; init; }
+    public string Mnemonic { get; init; } = "";
+    public string Note { get; init; } = "";
+}
 
 public static class GraspMemoEduExport
 {
@@ -27,10 +32,17 @@ public static class GraspMemoEduExport
         var front = ChatMarkdown.NormalizeMediaReferences(ChatMarkdown.BackWithAnnotation(card.Front, card.FrontAnnotation), assets);
         var back = ChatMarkdown.NormalizeMediaReferences(ChatMarkdown.BackWithAnnotation(card.Back, card.Annotation), assets);
         return Item(Guid.Parse(card.Id), "card", card.TypeId, front, back, Source(parent.Original),
-            Images("front", ChatMarkdown.ReferencedImages(front, assets)), Images("back", ChatMarkdown.ReferencedImages(back, assets)));
+            Images("front", ChatMarkdown.ReferencedImages(front, assets)), Images("back", ChatMarkdown.ReferencedImages(back, assets)))
+            with { Mnemonic = card.Mnemonic, Note = card.Note, Path = DeckRouting.QuestionPath(parent) };
     }
 
     public static GraspMemoEduItem[] Prepare(ClipDraft draft, AnkiNoteDraft note, string? audio)
+    {
+        return Faces(draft, note, audio).Select((item, i) => item.Kind != "card" ? item :
+            item with { Path = note.DeckFor(note.Ordinals[i]).Split("::", StringSplitOptions.TrimEntries) }).ToArray();
+    }
+
+    private static GraspMemoEduItem[] Faces(ClipDraft draft, AnkiNoteDraft note, string? audio)
     {
         var id = Guid.Parse(draft.Id);
         var mode = draft.ModeId ?? draft.Route?.ModeId ?? draft.Content?.ModeId ?? "language";
@@ -122,15 +134,20 @@ public static class GraspMemoEduExport
                 throw new InvalidDataException("附件已改变，或总大小超过 GraspMemoEdu 的 32 MB 上限。");
             return new { media.Side, media.Mime, media.Hash, data = Convert.ToBase64String(bytes) };
         }).ToArray();
+        // Previously frozen requests must retain their original bytes and receipt digest.
+        if (item.Path != null)
+            return JsonSerializer.SerializeToUtf8Bytes(new { item.Id, item.Kind, type_id = item.TypeId, item.Front, item.Back,
+                item.Source, media = attachments, path = item.Path, point_ids = new[] { item.Id }, item.Mnemonic, item.Note }, Wire);
         return JsonSerializer.SerializeToUtf8Bytes(new { item.Id, item.Kind, type_id = item.TypeId, item.Front, item.Back,
             item.Source, media = attachments }, Wire);
     }
 
     public static async Task<HttpResponseMessage> RequestAsync(HttpClient http, HttpMethod method, string path,
-        string secret, byte[]? body, CancellationToken ct)
+        string secret, byte[]? body, CancellationToken ct, string? previous = null)
     {
         using var request = new HttpRequestMessage(method, Api + path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
+        if (previous != null) request.Headers.IfMatch.Add(new EntityTagHeaderValue("\"" + previous + "\""));
         if (body != null)
         {
             request.Content = new ByteArrayContent(body);
@@ -156,6 +173,48 @@ public static class GraspMemoEduExport
         if (json.RootElement.GetProperty("id").GetGuid() != id || json.RootElement.GetProperty("digest").GetString() != digest)
             throw new InvalidDataException("GraspMemoEdu 的回执与本次卡片内容不符。");
         return true;
+    }
+
+    public static async Task SyncCardAsync(HttpClient http, GraspMemoEduAccount account, ClipDraft parent,
+        CardComposition card, Action checkpoint, CancellationToken ct = default)
+    {
+        if (card.ExportDraftId != null || card.SyncAccount != account.LearnerId)
+            throw new InvalidOperationException("卡片已冻结或接收账号已变化。");
+        var revision = card.Revision;
+        var item = parent.Excerpt != null
+            ? Prepare(parent, ExportRouting.BuildNote(parent), null).Single()
+            : Chat(parent, card, parent.Chat!.Assets);
+        if (item.Kind != "card") throw new InvalidOperationException("请补全卡片。");
+        var body = Serialize(item);
+        var digest = Hash(body);
+        if (card.PendingDigest != null)
+        {
+            using var prior = await RequestAsync(http, HttpMethod.Get, "desktop-receipt?id=" + item.Id, account.Secret, null, ct);
+            if (prior.IsSuccessStatusCode)
+            {
+                using var json = JsonDocument.Parse(await prior.Content.ReadAsByteArrayAsync(ct));
+                var receipt = json.RootElement.GetProperty("digest").GetString();
+                if (json.RootElement.GetProperty("id").GetGuid() != item.Id || receipt == null ||
+                    receipt != card.PendingDigest && receipt != card.SyncDigest)
+                    throw new InvalidDataException("网站内容已变化，未覆盖该卡。");
+                card.SyncDigest = receipt;
+            }
+            else if (prior.StatusCode != HttpStatusCode.NotFound || card.SyncDigest != null)
+                throw new InvalidOperationException("无法核对网站原卡，请检查授权和网络。");
+            card.PendingDigest = null;
+        }
+        if (digest != card.SyncDigest)
+        {
+            card.PendingDigest = digest;
+            checkpoint();
+            using var result = await RequestAsync(http, HttpMethod.Post, "desktop-import", account.Secret, body, ct, card.SyncDigest);
+            await VerifyAsync(result, item.Id, digest, false, ct);
+            card.SyncDigest = digest;
+            card.PendingDigest = null;
+        }
+        card.SyncedRevision = revision;
+        card.SyncError = null;
+        checkpoint();
     }
 
     internal static async Task ImportAsync(HttpClient http, GraspMemoEduAccount? account, ClipDraft draft, DraftStore store, CancellationToken ct)

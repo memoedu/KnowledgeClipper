@@ -97,7 +97,7 @@ internal sealed class ExcerptDesktopFlow : IDisposable
         var session = new ExcerptSession { Original = original, Settings = job.Settings, ImageMaterialId = job.Id };
         var exportMode = mode == null ? new ModeSnapshot(ExportRouting.BuiltinModes.Single(m => m.Id == "image-original"), "", "") : mode with { Definition = mode.Definition with { OutputKind = "excerpt" } };
         ExcerptCards.Add(session, store, fields, job.Answers.Length > 0 ? "正面与反面图片" : mode?.Definition.Name ?? "原图", exportMode);
-        if (quick) _ = CompleteQuickAsync(session); else Open(session);
+        if (quick) _ = CompleteQuickAsync(session); else Open(session, true);
         return session.Id;
     }
     private Task CompleteQuickAsync(ExcerptSession session) => ImportQuickAsync(session, false);
@@ -154,7 +154,7 @@ internal sealed class ExcerptDesktopFlow : IDisposable
         // The history listener treats this event as an invalidation signal.
         SessionChanged?.Invoke(null);
     }
-    private void Open(ExcerptSession session)
+    private void Open(ExcerptSession session, bool newImages = false)
     {
         // History can reopen while the background import owns the session gate.
         // Keep that live session so a manual retry queues behind the same import.
@@ -169,9 +169,35 @@ internal sealed class ExcerptDesktopFlow : IDisposable
         }, async (ids, ct, changed) =>
         {
             using var request = new HttpClient { Timeout = TimeSpan.FromSeconds(180) };
-            await ExcerptCards.ImportAsync(session, store, LanguageGraspMemoEdu.Router(request, dataRoot), ids, ct, changed);
+            var remaining = new List<string>();
+            foreach (var id in ids)
+            {
+                var draft = ExcerptCards.Get(session, store, id);
+                if (!draft.Settings.AutoSyncStudyCards || draft.ConfirmedNote != null ||
+                    ExportRouting.For(draft) != ExportDestination.GraspMemoEdu)
+                { remaining.Add(id); continue; }
+                if (draft.ImportState == ImportState.Verified) continue;
+                try
+                {
+                    var account = LanguageGraspMemoEdu.Load(dataRoot) ?? throw new InvalidOperationException("请先绑定网站。");
+                    var sync = draft.ExcerptSync ??= new() { Id = draft.Id, SyncAccount = account.LearnerId };
+                    await LanguageGraspMemoEdu.SyncCardAsync(dataRoot, draft, sync, () => store.Cards.Save(draft));
+                    draft.ImportState = ImportState.Verified;
+                    draft.ImportError = null;
+                }
+                catch (Exception ex)
+                {
+                    draft.ImportState = ImportState.Unknown;
+                    draft.ImportError = ex.Message;
+                    throw;
+                }
+                finally { store.Cards.Save(draft); }
+            }
+            if (remaining.Count != 0)
+                await ExcerptCards.ImportAsync(session, store, LanguageGraspMemoEdu.Router(request, dataRoot), remaining, ct, changed);
         });
         form.CardsChanged += changed => SessionChanged?.Invoke(changed);
+        if (newImages) form.Shown += (_, _) => form.SyncNewCards(0);
         // The topmost capture bar must not make the card editor topmost too.
         forms.Add(form); form.FormClosed += (_, _) => forms.Remove(form); form.Show();
     }

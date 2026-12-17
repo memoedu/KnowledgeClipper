@@ -51,6 +51,7 @@ public static class ChatComposition
     {
         if (card.ExportDraftId == null) return card;
         var copy = new CardComposition { TypeId = card.TypeId, Front = card.Front, Back = card.Back,
+            Mnemonic = card.Mnemonic, Note = card.Note,
             Annotation = card.Annotation, AnnotationEnabled = card.AnnotationEnabled,
             FrontAnnotation = card.FrontAnnotation, FrontAnnotationEnabled = card.FrontAnnotationEnabled,
             FrontSources = [.. card.FrontSources], BackSources = [.. card.BackSources], ManuallyEdited = true };
@@ -58,14 +59,17 @@ public static class ChatComposition
     }
 
     public static void Edit(CardComposition card, string front, string back, string typeId, string? annotation = null, bool? annotationEnabled = null,
-        string? frontAnnotation = null, bool? frontAnnotationEnabled = null)
+        string? frontAnnotation = null, bool? frontAnnotationEnabled = null, string? mnemonic = null, string? note = null)
     {
         EnsureUnfrozen(card);
         annotation ??= card.Annotation; annotationEnabled ??= card.AnnotationEnabled;
         frontAnnotation ??= card.FrontAnnotation; frontAnnotationEnabled ??= card.FrontAnnotationEnabled;
+        mnemonic ??= card.Mnemonic; note ??= card.Note;
         if (card.Front == front && card.Back == back && card.TypeId == typeId && card.Annotation == annotation && card.AnnotationEnabled == annotationEnabled &&
-            card.FrontAnnotation == frontAnnotation && card.FrontAnnotationEnabled == frontAnnotationEnabled) return;
+            card.FrontAnnotation == frontAnnotation && card.FrontAnnotationEnabled == frontAnnotationEnabled &&
+            card.Mnemonic == mnemonic && card.Note == note) return;
         Remember(card);
+        card.Mnemonic = mnemonic; card.Note = note;
         var bodyChanged = card.Front != front || card.Back != back;
         card.Front = front; card.Back = back; card.TypeId = typeId;
         card.Annotation = annotation; card.AnnotationEnabled = annotationEnabled.Value;
@@ -107,7 +111,7 @@ public static class ChatComposition
         if (previous.AddedCards is { Length: > 0 } additions)
         {
             if (session == null || additions.Any(a => session.Compositions.SingleOrDefault(c => c.Id == a.Id) is not { } added ||
-                added.ExportDraftId != null || CardFingerprint(added) != a.Fingerprint))
+                added.ExportDraftId != null || added.SyncAccount != null || CardFingerprint(added) != a.Fingerprint))
                 throw new InvalidOperationException("本次整合新增的卡片已编辑或导出，不能整批撤销并丢弃更新后的内容。");
             redo = redo with { RestoreCards = additions.Select(a => {
                 var added = session.Compositions.Single(c => c.Id == a.Id);
@@ -154,6 +158,7 @@ public static class ChatComposition
         card.ManuallyEdited = previous.ManuallyEdited; card.SourcesChanged = previous.SourcesChanged;
         card.Annotation = previous.Annotation; card.AnnotationEnabled = previous.AnnotationEnabled;
         card.FrontAnnotation = previous.FrontAnnotation; card.FrontAnnotationEnabled = previous.FrontAnnotationEnabled;
+        card.Mnemonic = previous.Mnemonic; card.Note = previous.Note;
         // History navigation must not make stale model proposals adoptable again.
         card.Revision++;
     }
@@ -164,6 +169,8 @@ public static class ChatComposition
             new { card.Front, card.Back, card.TypeId, card.Annotation, card.AnnotationEnabled, card.FrontSources, card.BackSources,
                 card.ManuallyEdited, card.SourcesChanged }, WorkflowJson.Options)));
         // Preserve fingerprints in earlier persisted batch undo records when the new fields are empty.
+        if (card.Mnemonic.Length != 0 || card.Note.Length != 0)
+            original = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { original, card.Mnemonic, card.Note })));
         return card.FrontAnnotation.Length == 0 && !card.FrontAnnotationEnabled ? original :
             "front-v1:" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { original, card.FrontAnnotation, card.FrontAnnotationEnabled }, WorkflowJson.Options)));
     }
@@ -176,7 +183,7 @@ public static class ChatComposition
 
     private static CardEditSnapshot Snapshot(CardComposition card) => new(card.Front, card.Back, card.TypeId,
         [.. card.FrontSources], [.. card.BackSources], card.ManuallyEdited, card.SourcesChanged, card.Annotation, card.AnnotationEnabled,
-        FrontAnnotation: card.FrontAnnotation, FrontAnnotationEnabled: card.FrontAnnotationEnabled);
+        FrontAnnotation: card.FrontAnnotation, FrontAnnotationEnabled: card.FrontAnnotationEnabled, Mnemonic: card.Mnemonic, Note: card.Note);
 
     private static void AppendHistory(List<CardEditSnapshot> history, CardEditSnapshot snapshot)
     {

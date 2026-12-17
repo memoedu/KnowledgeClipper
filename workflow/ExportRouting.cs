@@ -41,7 +41,8 @@ public static class ExportRouting
 
     public static bool Frozen(ClipDraft draft) => draft.ConfirmedNote != null || draft.ConfirmedRemNote != null ||
         draft.ConfirmedStudy != null ||
-        draft.NoteId != null || draft.RemNoteResult != null || draft.ImportState is ImportState.Writing or ImportState.Unknown or ImportState.Verified;
+        draft.NoteId != null || draft.RemNoteResult != null ||
+        draft.ExcerptSync == null && draft.ImportState is ImportState.Writing or ImportState.Unknown or ImportState.Verified;
 
     public static ExportDestination ForMode(LanguageSettings settings, ModeDefinition definition) =>
         settings.ModeDestinations.TryGetValue(definition.Id, out var selected) ? selected :
@@ -56,7 +57,11 @@ public static class ExportRouting
             // Older confirmed drafts have no destination metadata and always belong to Anki.
             if (Frozen(draft)) return ExportDestination.Anki;
         }
-        return !questionView && PendingQueue(draft) ? ExportDestination.RemNote : ForMode(draft.Settings, Definition(draft, questionView));
+        if (!questionView && PendingQueue(draft)) return ExportDestination.RemNote;
+        if (draft.Settings.AutoSyncStudyCards && (questionView || draft.Excerpt is not { } excerpt ||
+            excerpt.Kind == ExcerptCardKind.Cloze || !string.IsNullOrWhiteSpace(excerpt.Back) || excerpt.BackImages.Length > 0))
+            return ExportDestination.GraspMemoEdu;
+        return ForMode(draft.Settings, Definition(draft, questionView));
     }
 
     public const string PendingQueueRoot = "待处理队列";

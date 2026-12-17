@@ -34,6 +34,9 @@ public static class DeckRouting
 
     public static DeckAssignment Resolve(ClipDraft draft, int[] ordinals) => Resolve(draft, ordinals, false);
 
+    public static string[] QuestionPath(ClipDraft draft) =>
+        Resolve(draft, [0], true).Deck.Split("::", StringSplitOptions.TrimEntries);
+
     private static DeckAssignment Resolve(ClipDraft draft, int[] ordinals, bool questionView, ModeDefinition? selectedDefinition = null)
     {
         if (ordinals.Length == 0 || ordinals.Distinct().Count() != ordinals.Length)

@@ -99,6 +99,7 @@ public sealed record LanguageSettings
     public int ContentMaxRetries { get; init; } = 1;
     public string AnkiEndpoint { get; init; } = "http://127.0.0.1:8765";
     public bool? DefaultToGraspMemoEdu { get; init; }
+    public bool AutoSyncStudyCards { get; init; }
     public Dictionary<string, ExportDestination> ModeDestinations { get; init; } = new(StringComparer.Ordinal);
     public string RemNoteSdkEndpoint { get; init; } = RemNoteConnection.DefaultEndpoint;
     public string RemNoteRootTitle { get; init; } = "零碎知识剪藏";
@@ -240,6 +241,7 @@ public sealed record DirectDictionaryDetails(string Target, string Language, str
 
 public sealed class ClipDraft
 {
+    public CardComposition? ExcerptSync { get; set; }
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public required CaptureMaterial Original { get; init; }
     public required CaptureMaterial Material { get; set; }

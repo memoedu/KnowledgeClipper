@@ -71,6 +71,7 @@ internal sealed class LanguageChatForm : Form
             draft.Chat.Auxiliary.Current.Effort = preferences.Effort;
         }
         if (draft.Chat.Compositions.Count == 0) draft.Chat.Compositions.Add(new() { TypeId = draft.Chat.TypeId });
+        foreach (var card in draft.Chat.Compositions) observed[card.Id] = card.Revision;
         BindConversation(ChatWorkspace.Active(draft.Chat));
         BindAuxiliary();
         Text = "问答与制卡 · 零碎知识剪藏"; Name = "knowledge-clipper.chat";
@@ -82,6 +83,12 @@ internal sealed class LanguageChatForm : Form
         {
             store.Save(Draft);
             if (Busy) { e.Cancel = true; closeRequested = true; await StopAsync(); }
+            else if (syncTask is { IsCompleted: false })
+            {
+                e.Cancel = true;
+                await syncTask;
+                if (!IsDisposed) BeginInvoke((Action)Close);
+            }
         };
         FormClosed += (_, _) => { modelGeneration++; auxiliaryModelGeneration++; updates.Dispose(); store.Save(Draft); Saved?.Invoke(Draft); http.Dispose(); web.Dispose(); };
     }
@@ -146,7 +153,59 @@ internal sealed class LanguageChatForm : Form
         catch (Exception ex) { status.Text = "问答界面未就绪，草稿已保存。\n" + ex.Message; error = ex.Message; }
     }
 
-    private void Save() { coordinator.SaveEdits(); Saved?.Invoke(Draft); }
+    private readonly Dictionary<string, int> observed = new();
+    private readonly HashSet<string> pending = new();
+    private Task syncTask;
+    private int editEpoch;
+
+    private void Save()
+    {
+        coordinator.SaveEdits();
+        Saved?.Invoke(Draft);
+        if (!Draft.Settings.AutoSyncStudyCards) return;
+        foreach (var card in Draft.Chat.Compositions)
+        {
+            if (observed.TryGetValue(card.Id, out var revision) && revision == card.Revision) continue;
+            observed[card.Id] = card.Revision;
+            QueueSync(card);
+        }
+    }
+
+    private void QueueSync(CardComposition card)
+    {
+        if (card.ExportDraftId != null || string.IsNullOrWhiteSpace(card.Front) || string.IsNullOrWhiteSpace(card.Back)) return;
+        try
+        {
+            card.SyncAccount ??= LanguageGraspMemoEdu.Load(dataRoot)?.LearnerId ?? throw new InvalidOperationException("请在导出设置绑定网站。");
+            card.SyncError = null;
+            store.Save(Draft);
+            pending.Add(card.Id);
+            editEpoch++;
+            if (syncTask == null || syncTask.IsCompleted) syncTask = FlushAsync();
+        }
+        catch (Exception ex) { card.SyncError = ex.Message; }
+    }
+
+    private async Task FlushAsync()
+    {
+        while (pending.Count > 0)
+        {
+            var epoch = editEpoch;
+            await Task.Delay(850);
+            if (epoch != editEpoch) continue;
+            var id = pending.First();
+            pending.Remove(id);
+            var card = Draft.Chat.Compositions.FirstOrDefault(c => c.Id == id);
+            if (card == null || string.IsNullOrWhiteSpace(card.Front) || string.IsNullOrWhiteSpace(card.Back)) continue;
+            try { await LanguageGraspMemoEdu.SyncCardAsync(dataRoot, Draft, card, () => store.Save(Draft)); }
+            catch (Exception ex)
+            {
+                card.SyncError = ex is HttpRequestException or OperationCanceledException ? "网站连接中断，请重试同步。" : ex.Message;
+                store.Save(Draft);
+            }
+            if (!IsDisposed) { Saved?.Invoke(Draft); Publish(); }
+        }
+    }
     private void BindConversation(ChatSession session)
     {
         if (!conversations.TryGetValue(session, out var bound))
@@ -179,6 +238,9 @@ internal sealed class LanguageChatForm : Form
     { if (raw == null) return []; Display(key, raw); return displayCache[key].CopyMath; }
     private string ExportStatus(CardComposition card)
     {
+        if (card.SyncError != null) return card.SyncError;
+        if (card.SyncAccount != null) return card.SyncedRevision == card.Revision ? "已同步到 GraspMemoEdu" :
+            string.IsNullOrWhiteSpace(card.Front) || string.IsNullOrWhiteSpace(card.Back) ? "待补全卡片" : "等待同步到网站";
         if (card.ExportDraftId == null) return "尚未导出";
         if (!Guid.TryParseExact(card.ExportDraftId, "N", out _)) return "冻结草稿缺失";
         var file = new FileInfo(store.Identity(card.ExportDraftId));
@@ -202,7 +264,7 @@ internal sealed class LanguageChatForm : Form
             error = auxiliaryError ?? root.Auxiliary.Current.Binding.Error, needsReconciliation = root.Auxiliary.Current.Binding.NeedsReconciliation };
         var state = ChatView.Build(Draft.Id, root, current.Types, models, visibleCount, Display, CopyMath,
             session => conversations.TryGetValue(session, out var c) && c.Busy, Busy, coordinator.Busy, auxiliaryCoordinator.Busy,
-            error, exportStatus, cardPreview, auxiliary, defaultExport: ExportRouting.For(Draft, questionView: true));
+            error, exportStatus, cardPreview, auxiliary, defaultExport: ExportRouting.For(Draft, questionView: true), autoSync: Draft.Settings.AutoSyncStudyCards);
         web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(state, ViewJson));
     }
 
@@ -227,6 +289,9 @@ internal sealed class LanguageChatForm : Form
         switch (command)
         {
             case "ready":
+                if (Draft.Settings.AutoSyncStudyCards)
+                    foreach (var item in root.Compositions.Where(c => c.SyncAccount != null && c.SyncedRevision != c.Revision))
+                        QueueSync(item);
                 var initialCoordinator = coordinator;
                 var sendInitially = initialSendPending;
                 initialSendPending = false;
@@ -430,6 +495,12 @@ internal sealed class LanguageChatForm : Form
             case "adopt": ChatComposition.Adopt(root, root.Proposals.Single(p => p.Id == Text("proposalId"))); Save(); break;
             case "discard": root.Proposals.Single(p => p.Id == Text("proposalId")).Status = "discarded"; Save(); break;
             case "export":
+                if (Card().ExportDraftId == null && Draft.Settings.AutoSyncStudyCards)
+                {
+                    if (string.IsNullOrWhiteSpace(Card().Front) || string.IsNullOrWhiteSpace(Card().Back))
+                        throw new InvalidOperationException("请先补全卡片正反面。");
+                    QueueSync(Card()); break;
+                }
                 var destination = Text("destination") switch
                 {
                     "RemNote" => ExportDestination.RemNote, "Anki" => ExportDestination.Anki,
