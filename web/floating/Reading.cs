@@ -19,13 +19,17 @@ public sealed partial class BrowserSession
                 if (string.IsNullOrWhiteSpace(sentence)) { draft.LookupError = "未识别到当前句子"; Publish(); return null; }
                 var cached = ReadingHistoryPolicy.Meaning(history, sentence);
                 var path = File.Exists(Overrides + "/lookup-meaning.md") ? Overrides : Defaults;
-                draft.Lookup = cached ?? await content.LookupMeaningAsync(material, settings, File.ReadAllText(path + "/lookup-meaning.md"), lifetime.Token);
+                using var lookupHttp = new HttpClient(new Transport("lookup")) { Timeout = Timeout.InfiniteTimeSpan };
+                var lookupContent = new ContentModule(lookupHttp, () => "host");
+                draft.Lookup = cached ?? (await lookupContent.LookupMeaningAsync(material, settings, File.ReadAllText(path + "/lookup-meaning.md"), lifetime.Token)) with
+                { Source = ReadingHistoryPolicy.LookupSource };
                 draft.LookupError = null;
             } catch (Exception ex) { draft.LookupError = ex.Message; }
             Publish();
             return draft.Lookup;
         }
         var meaning = Meaning();
+        var verbatimSelection = false;
         async Task Speak()
         {
             if (!play) return;
@@ -35,16 +39,18 @@ public sealed partial class BrowserSession
                     if (reuse != null) {
                         draft.ReusedSpeech = new(reuse.AudioSourceDraftId, reuse.AudioText, reuse.AudioSettings, reuse.AudioPath!);
                         draft.AudioPath = reuse.AudioPath;
+                        verbatimSelection = reuse.VerbatimSelection;
                     } else {
                         var parts = ReadingSpeech.Parts(text);
                         var math = parts.Any(part => part.Math);
                         var voice = ReadingSpeech.VoiceSettings(text,settings);
                         draft.AudioPath = await Port<string>("synthesize", new {
                             text = math ? text : StreamingSpeech.SpokenText(text, voice), math = math ? parts : null, voice = StreamingSpeech.SelectVoice(text, voice),
-                            style = StreamingSpeech.SpeechStyle(text, voice), settings.RatePercent, settings.VolumePercent, settings.PitchHz,
-                            cacheKey = StreamingSpeech.AudioCacheKey(text, SpeechPurpose.Selection, settings), sentence, id = draft.Id
+                            style = "", settings.RatePercent, settings.VolumePercent, settings.PitchHz,
+                            cacheKey = StreamingSpeech.AudioCacheKey(text, SpeechPurpose.Selection, settings), id = draft.Id
                         }, lifetime.Token);
                         draft.RecordedText = text;
+                        verbatimSelection = true;
                     }
                 }
                 speechError = "";
@@ -82,7 +88,8 @@ public sealed partial class BrowserSession
                 material.ContextText, draft.ReusedSpeech == null ? material.ContextText :
                     history.Candidates.FirstOrDefault(c => c.AudioSourceDraftId == draft.ReusedSpeech.SourceDraftId)?.AudioContextText,
                 recordedText, draft.ReusedSpeech?.Settings ?? settings, draft.AudioPath,
-                draft.ReusedSpeech?.SourceDraftId ?? draft.Id, draft.AudioPath != null, languageCards.Any(c => receipts.ContainsKey(c.Id)));
+                draft.ReusedSpeech?.SourceDraftId ?? draft.Id, draft.AudioPath != null, languageCards.Any(c => receipts.ContainsKey(c.Id)),
+                verbatimSelection || records.Any(c => c.AudioPath == draft.AudioPath && c.VerbatimSelection));
             await Port<bool>("remember", new { key, candidate });
         }
     }

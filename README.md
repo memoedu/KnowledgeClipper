@@ -80,7 +80,7 @@ GraspMemoEdu 复用 `workflow` 中的浮点路由、选区、语言卡、摘录�
 
 划词朗读只播放当前选区。选区内的公式按数学读法朗读。来源上下文继续用于释义和制卡，卡片和摘录保留可编辑的 LaTeX。公式朗读按需加载 KaTeX 和 MathCAT 的中英文规则。桌面用 Node 调用相同模块。
 
-桌面和站点语音使用 MiMo `mimo-v2.5-tts`，朗读指令按最终读出的文字选择语言。桌面音色、历史录音兼容和真实模型验证见[中英文朗读](docs/pronunciation.md)。
+桌面和站点划词语音只使用 MiMo `mimo-v2.5-tts`，直接合成所选文字。语境查词只使用网站当前的 DeepSeek `deepseek-flash`。桌面音色、历史录音兼容和真实模型验证见[中英文朗读](docs/pronunciation.md)。
 
 桌面构建继续使用 `build.ps1`。它按 `web/math-speech/runtime-lock.json` 校验数学朗读运行文件。离线构建可用 `KC_MATH_MODULE_DIR` 指定已下载的同版本模块。使用锁定的 Rust 和 wasm-bindgen，在已安装 `wasm32-unknown-unknown` 目标的平台可执行 `python tools/math_runtime.py <输出目录> --build <编译缓存目录>` 从源重建。
 

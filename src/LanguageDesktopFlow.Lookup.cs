@@ -99,8 +99,10 @@ internal sealed partial class LanguageDesktopFlow
                 var overridePath = Path.Combine(ModeOverrides, "lookup-meaning.md");
                 var prompt = File.ReadAllText(File.Exists(overridePath) ? overridePath : Path.Combine(ModeDefaults, "lookup-meaning.md"));
                 var content = new ContentModule(http, () => ContentCredentials.Resolve(DesktopCredentialSettings.Load(dataRoot).DeepSeekApiKey));
-                draft.Lookup = await content.LookupMeaningAsync(draft.Original, draft.Settings, prompt, lifetime.Token,
-                    DesktopContentSsh.ForCreditFallback(dataRoot, draft, lookup: true));
+                // The production site's contextual lookup uses the dedicated DeepSeek service.
+                var lookupSettings = draft.Settings with { ApiBaseUrl = "https://api.deepseek.com", Model = "deepseek-flash" };
+                draft.Lookup = (await content.LookupMeaningAsync(draft.Original, lookupSettings, prompt, lifetime.Token)) with
+                { Source = ReadingHistoryPolicy.LookupSource };
             }
             draft.LookupError = null;
             return draft.Lookup;

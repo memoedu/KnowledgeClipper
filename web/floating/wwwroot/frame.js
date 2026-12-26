@@ -210,7 +210,7 @@ window.clipperHost={async call(op,data){
     case 'remember':await db.remember(data);return true;
     case 'recording':{const r=await db.get('recordings',data);return r?{...r,side:'back'}:null;}
     case 'save':return invoke(op,{...data,context:view?.shared.context});
-    case 'model':return invoke(op,data);
+    case 'lookup':case 'model':return invoke(op,data);
     case 'reference':return invoke(op,data);
     case 'ocr':return (await invoke(op,data)).text;
     case 'synthesize':{

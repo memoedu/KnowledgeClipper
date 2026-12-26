@@ -8,12 +8,13 @@ if "--prepare" in sys.argv:
 request = json.load(sys.stdin)
 audio = pathlib.Path(request["audio"])
 if not request["replay"]:
-    assert request["style"], "new synthesis must supply reading instructions separately from text"
     assert request["provider"] == "mimo"
-    if any("\u4e00" <= char <= "\u9fff" for char in request["text"]):
+    if request["style"] and any("\u4e00" <= char <= "\u9fff" for char in request["text"]):
         assert "标准普通话" in request["style"]
-    else:
+    elif request["style"]:
         assert "American English" in request["style"]
+    if request["text"] in ("Squire", "selected", "selected region"):
+        assert not request["style"], "selection synthesis must contain no instructions"
     audio.write_text(request["text"], encoding="utf-8")
     print(json.dumps({"event": "audioComplete"}), flush=True)
 else:

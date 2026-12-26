@@ -20,13 +20,16 @@ var formulaContext = @"Before \(x^2=4\), choose the marked phrase. Another sente
 var currentMaterial = Draft("marked phrase", formulaContext).Original;
 var longRecording = new LanguageHistoryCandidate("long", "long", null, null, formulaContext, formulaContext,
     formulaContext, new(), "long.mp3", "long", true, false);
-var selectionRecording = longRecording with { SourceId = "selection", AudioText = currentMaterial.SelectedText };
+var selectionRecording = longRecording with { SourceId = "selection", AudioText = currentMaterial.SelectedText, VerbatimSelection = true };
+var legacySelection = selectionRecording with { VerbatimSelection = false };
 var noMeaning = Task.FromResult<LanguageLookupResult?>(null);
 Check(await ReadingHistoryPolicy.Recording(new([longRecording]), currentMaterial, true, noMeaning) == null,
     "A recording of the surrounding paragraph cannot be reused for a selection");
 Check(await ReadingHistoryPolicy.Recording(new([longRecording, selectionRecording]), currentMaterial, true, noMeaning) == selectionRecording,
     "A matching selection recording can still be reused with context enabled");
 
+Check(await ReadingHistoryPolicy.Recording(new([legacySelection]), currentMaterial, false, noMeaning) == null,
+    "Old recordings without verified selection-only synthesis are ineligible for fresh readings");
 var original = Draft(); original.Lookup = new("带领", "/liːd/", original.Original.ContextText); Audio(original); store.Save(original);
 var index = new LanguageHistoryLookup(root);
 var early = Draft("early"); index.Remember(early);
