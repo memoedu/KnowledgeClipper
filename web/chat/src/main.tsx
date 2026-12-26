@@ -21,7 +21,10 @@ type Card = {mnemonic?:string;note?:string;id:string;typeId:string;front:string;
 type Proposal = {id:string;action:string;targetSide?:'front'|'back';status:string;rawOutput:string;error?:string;cards:Card[]};
 type Model = {id:string;name:string;efforts:string[];inputModalities:string[];defaultEffort?:string};
 type Auxiliary = {provider:string;model:string;effort?:string;models:Model[];loading:boolean;busy:boolean;error?:string;needsReconciliation:boolean};
-type StudyPlan = {cardId:string;candidates?:{id:string;knowledge:string;reason:string;kind:'card'|'practice'}[];selected:string[];ready:boolean;imported:boolean};
+type StudyPoint = {id:string;subject:string;group:string;groupSummary:string;knowledge:string;reason:string;kind:'card'|'practice'};
+type StudyQuestion = {candidateId:string;front:string;answer:string;explanation:string};
+type StudyPlan = {cardId:string;candidates?:StudyPoint[];selected:string[];ready:boolean;imported:boolean;
+  cardMode:'application'|'memory';cardsPerPoint:number;questions?:StudyQuestion[]};
 type State = {autoSync?:boolean;draftId:string;study?:boolean;defaultExport?:string;conversationId?:string;canUndoClose?:boolean;tabs?:{id:string;title:string;busy:boolean;forking?:boolean;needsReconciliation:boolean}[];
   sourceMessages?:{id:string;title:string;conversation:string}[];busy:boolean;error?:string;status:string;provider:string;model:string;effort?:string;typeId:string;input:string;
   includeExamples:boolean;useQuestionTypeDefaults?:boolean;messages:Message[];total:number;hasDialogue?:boolean;hasSent?:boolean;models:Model[];types:{id:string;label:string;modelHint?:string}[];
@@ -102,6 +105,15 @@ function CardEditor({card,state,onIntegrate}:{card:Card;state:State;onIntegrate:
   const frozen=!!card.exportDraftId;
   const auxiliary=state.auxiliary;
   const studyPlan=state.studyAuthoring?.cardId===card.id ? state.studyAuthoring : undefined;
+  const studyGroups=useMemo(()=>{
+    const groups=new Map<string,StudyPoint[]>();
+    for(const point of studyPlan?.candidates??[]){
+      const key=point.subject+':'+point.group;
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key)!.push(point);
+    }
+    return [...groups.entries()];
+  },[studyPlan?.candidates]);
   const auxiliaryModel=auxiliary?.models.find(m=>m.id===auxiliary.model);
   const auxiliaryUnavailable=state.busy||frozen||!auxiliaryModel||!!auxiliary?.loading||!!auxiliary?.needsReconciliation&&auxiliary.provider!=='api';
   const sources=(side:'front'|'back')=><ol className="sources">{(side==='front'?card.frontSources:card.backSources).map((id,i,all)=><li key={id}>
@@ -152,12 +164,23 @@ function CardEditor({card,state,onIntegrate}:{card:Card;state:State;onIntegrate:
         onClick={()=>{onIntegrate();send('compose',{cardId:card.id,action:'integrate',requirements});}}>整合对话</ActionButton>
         {!state.study&&<ActionButton disabled={auxiliaryUnavailable||!!(state.studyAuthoring?.ready&&!state.studyAuthoring.imported)}
           onClick={()=>send('studyPlan',{cardId:card.id,requirements})}>提取记忆点制卡</ActionButton>}</div>
-      {!state.study&&studyPlan?.candidates&&<div className="tools">
+      {!state.study&&studyPlan?.candidates&&<div className="study-plan">
         {studyPlan.candidates.length===0?<p role="status">这批材料没有可制卡的记忆点。</p>:<>
-          <ul>{studyPlan.candidates.map(point=><li key={point.id}><label>
-            <input type="checkbox" checked={studyPlan.selected.includes(point.id)} disabled={state.busy||studyPlan.ready}
-              onChange={event=>send('studySelect',{cardId:card.id,id:point.id,selected:event.target.checked})}/>
-            {point.kind==='practice'?'练习 · ':''}{point.knowledge}</label><p className="notice">{point.reason}</p></li>)}</ul>
+          <ul>{studyGroups.map(([groupKey,points])=><li key={groupKey}><strong>{points[0].group}</strong>
+            <p className="notice">{points[0].groupSummary}</p><ul>{points.map(point=><li key={point.id}><label>
+              <input type="checkbox" checked={studyPlan.selected.includes(point.id)} disabled={state.busy||studyPlan.ready}
+                onChange={event=>send('studySelect',{cardId:card.id,id:point.id,selected:event.target.checked})}/>
+              {point.kind==='practice'?'练习 · ':''}{point.knowledge}</label><p className="notice">{point.reason}</p>
+              {!!studyPlan.questions?.some(question=>question.candidateId===point.id)&&<ul>{studyPlan.questions.filter(question=>question.candidateId===point.id)
+                .map((question,index)=><li key={index}><details><summary>{question.front}</summary>
+                  <PreviewMarkdown text={question.answer}/><PreviewMarkdown text={question.explanation}/></details></li>)}</ul>}
+            </li>)}</ul></li>)}</ul>
+          <fieldset disabled={state.busy||studyPlan.ready&&!studyPlan.imported} className="study-modes"><legend>制卡类型</legend>
+            {(['application','memory'] as const).map(mode=><label key={mode}><input type="radio" name={'study-mode-'+card.id}
+              checked={(studyPlan.cardMode||'application')===mode} onChange={()=>send('studyMode',{cardId:card.id,mode})}/>
+              {mode==='application'?'应用':'记忆'}</label>)}
+          </fieldset>
+          <p className="notice">每个记忆点 {studyPlan.cardsPerPoint??1} 张</p>
           <ActionButton disabled={state.busy||!studyPlan.selected.length||studyPlan.imported||!studyPlan.ready&&auxiliaryUnavailable}
             onClick={()=>send('studyImport',{cardId:card.id})}>{studyPlan.imported?'已导入网站':studyPlan.ready?'重试导入网站':'生成并导入网站'}</ActionButton>
         </>}

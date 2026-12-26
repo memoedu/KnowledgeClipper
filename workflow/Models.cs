@@ -100,6 +100,7 @@ public sealed record LanguageSettings
     public string AnkiEndpoint { get; init; } = "http://127.0.0.1:8765";
     public bool? DefaultToGraspMemoEdu { get; init; }
     public bool AutoSyncStudyCards { get; init; }
+    public int StudyCardsPerPoint { get; init; } = StudyCardAuthoring.DefaultCardsPerPoint;
     public Dictionary<string, ExportDestination> ModeDestinations { get; init; } = new(StringComparer.Ordinal);
     public string RemNoteSdkEndpoint { get; init; } = RemNoteConnection.DefaultEndpoint;
     public string RemNoteRootTitle { get; init; } = "零碎知识剪藏";
@@ -154,6 +155,8 @@ public sealed record LanguageSettings
     public int PitchHz { get; init; }
     public void Validate()
     {
+        if (StudyCardsPerPoint is < 1 or > StudyCardAuthoring.MaxCardsPerPoint)
+            throw new InvalidDataException("每个记忆点的制卡数量应为 1–10 张。");
         if (!Uri.TryCreate(ApiBaseUrl, UriKind.Absolute, out var api) || api.Scheme != "https" && !api.IsLoopback)
             throw new InvalidDataException("内容 API 地址必须使用 HTTPS。");
         if (!Uri.TryCreate(AnkiEndpoint, UriKind.Absolute, out var anki) || !anki.IsLoopback)
