@@ -9,12 +9,20 @@ public sealed class StudyAuthoringDraft
     public string SourceTitle { get; set; } = "";
     public StudyCandidate[]? Candidates { get; set; }
     public Guid[] Selected { get; set; } = [];
+    public string? CardMode { get; set; }
+    public int? CardsPerPoint { get; set; }
     public StudyQuestion[]? Questions { get; set; }
     public string? ImportLearner { get; set; }
     public string? ImportDigest { get; set; }
+    public List<StudyAuthoringCompletedBatch> CompletedBatches { get; set; } = [];
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string EffectiveMode => CardMode ?? StudyCardAuthoring.ApplicationMode;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int EffectiveCount => CardsPerPoint ?? (Questions == null ? StudyCardAuthoring.DefaultCardsPerPoint : 1);
 
     public static (StudyAuthoringDraft Draft, ImageAsset[] Images) Capture(ChatSession session, CardComposition card,
-        CaptureMaterial original, string requirements)
+        CaptureMaterial original, string requirements, int cardsPerPoint = StudyCardAuthoring.DefaultCardsPerPoint)
     {
         var sourceIds = card.FrontSources.Concat(card.BackSources).ToHashSet();
         var fields = new[] { card.Front, card.Back, card.FrontAnnotation, card.Annotation };
@@ -33,6 +41,7 @@ public sealed class StudyAuthoringDraft
         if (string.IsNullOrWhiteSpace(sourceText)) sourceText = "图片学习材料";
         var material = string.IsNullOrWhiteSpace(selected) ? "学习材料见附件。" : selected;
         return (new StudyAuthoringDraft { CardId = card.Id, Material = material, Focus = requirements,
+            CardMode = StudyCardAuthoring.ApplicationMode, CardsPerPoint = cardsPerPoint,
             SourceText = string.Concat(sourceText.EnumerateRunes().Take(18000).Select(rune => rune.ToString())),
             SourceTitle = string.Concat(original.SourceTitle.EnumerateRunes().Take(400).Select(rune => rune.ToString())) }, images);
     }
@@ -46,4 +55,34 @@ public sealed class StudyAuthoringDraft
     }
 
     public StudyCandidate[] SelectedCandidates() => Candidates?.Where(item => Selected.Contains(item.Id)).ToArray() ?? [];
+
+    public bool MatchesReceipt(IReadOnlyList<(Guid PointId, Guid CardId)> received) =>
+        received.Count == Selected.Length * EffectiveCount &&
+        received.Select(item => item.CardId).Distinct().Count() == received.Count && received.All(item => item.CardId != Guid.Empty) &&
+        received.Select(item => item.PointId).ToHashSet().SetEquals(Selected) &&
+        received.GroupBy(item => item.PointId).All(group => group.Count() == EffectiveCount);
+
+    public void SelectMode(string mode, int defaultCount)
+    {
+        if (mode is not (StudyCardAuthoring.ApplicationMode or StudyCardAuthoring.MemoryMode))
+            throw new InvalidDataException("未知的制卡类型。");
+        if (mode == EffectiveMode) return;
+        if (Questions != null && ImportDigest == null)
+            throw new InvalidDataException("请先完成当前已生成卡片的导入。");
+        if (Questions != null && ImportDigest != null)
+        {
+            CompletedBatches.RemoveAll(batch => (batch.CardMode ?? StudyCardAuthoring.ApplicationMode) == EffectiveMode);
+            CompletedBatches.Add(new(CardMode, CardsPerPoint, Selected, Questions, ImportLearner, ImportDigest));
+        }
+        var previous = CompletedBatches.SingleOrDefault(batch => (batch.CardMode ?? StudyCardAuthoring.ApplicationMode) == mode);
+        CardMode = previous == null ? mode : previous.CardMode;
+        CardsPerPoint = previous == null ? defaultCount : previous.CardsPerPoint;
+        Selected = previous?.Selected ?? Selected;
+        Questions = previous?.Questions;
+        ImportLearner = previous?.ImportLearner;
+        ImportDigest = previous?.ImportDigest;
+    }
 }
+
+public sealed record StudyAuthoringCompletedBatch(string? CardMode, int? CardsPerPoint, Guid[] Selected,
+    StudyQuestion[] Questions, string? ImportLearner, string ImportDigest);

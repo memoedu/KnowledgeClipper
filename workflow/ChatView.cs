@@ -38,6 +38,7 @@ public static class ChatView
             proposals = root.Proposals, exportStatus, cardPreview, auxiliary,
             studyAuthoring = root.StudyAuthoring is { } authoring ? new {
                 authoring.CardId, authoring.Candidates, authoring.Selected,
+                cardMode = authoring.EffectiveMode, cardsPerPoint = authoring.EffectiveCount, authoring.Questions,
                 ready = authoring.Questions != null, imported = authoring.ImportDigest != null,
             } : null,
             needsReconciliation = chat.Binding.NeedsReconciliation || chat.Fork is { Stage: not "verified" }

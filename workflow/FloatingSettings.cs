@@ -17,6 +17,7 @@ public static class FloatingSettings
             [new("sentence", "一句", "Sentence"), new("paragraph", "一段", "Paragraph")]),
         new("showDictionaryInPreview", "capture", "制卡时显示词典详情", "Show dictionary details in the card editor", "boolean"),
         new("questionCardIncludeContext", "capture", "问答卡正面附带前序问答", "Include earlier turns on the card front", "boolean"),
+        new("studyCardsPerPoint", "study", "每个记忆点的默认制卡数量", "Default cards per memory point", "number", Minimum: 1, Maximum: StudyCardAuthoring.MaxCardsPerPoint),
         new("clipboardImageDotEnabled", "floating", "选中图片时显示浮点", "Show the image menu", "boolean"),
         new("quickLanguage", "floating", "读 · 快捷生成语言卡", "Read · make language cards immediately", "boolean"),
         new("quickQuestion", "floating", "卡 · 快捷保存一轮问答", "Card · save one question and answer immediately", "boolean"),

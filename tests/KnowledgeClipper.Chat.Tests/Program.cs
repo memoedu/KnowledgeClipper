@@ -47,6 +47,68 @@ string ProofQuestion(string grading) => JsonSerializer.Serialize(new { questions
 Check(StudyCardAuthoring.ReadQuestions(ProofQuestion("semantic"), [proofPoints[0]]).Single().Answer == proof,
     "证明题保留完整作答目标");
 Reject(() => StudyCardAuthoring.ReadQuestions(ProofQuestion("exact"), [proofPoints[0]]), "完整证明采用开放复现");
+var taxonomyMaterial = "参与蛋白质合成的 RNA 包括 messenger RNA (mRNA)、transfer RNA (tRNA) 和 ribosomal RNA (rRNA)。mRNA 携带遗传信息，tRNA 携带 amino acid，rRNA 构成 ribosome 的核心。";
+var taxonomyRequest = StudyCardAuthoring.Plan(taxonomyMaterial, "biology", "zh");
+Check(taxonomyRequest.Instructions.Contains("原文使用英语表达") && taxonomyRequest.Instructions.Contains("在 group、groupSummary、title、knowledge 中忠实保留")
+    && taxonomyRequest.Instructions.Contains("分类关系，以及 A1、A2、A3 各自的 definition"), "提取规则保留英文术语并将分类关系建立为独立记忆点");
+var taxonomy = new { subject = "biology", group = "RNA 类型", groupSummary = "RNA 在蛋白质合成中的分类及作用。", title = "RNA 分类",
+    knowledge = "参与蛋白质合成的 RNA 包括 messenger RNA (mRNA)、transfer RNA (tRNA) 和 ribosomal RNA (rRNA)。",
+    reason = "识别三类 RNA。", evidence = "messenger RNA (mRNA)、transfer RNA (tRNA) 和 ribosomal RNA (rRNA)", priority = "recommended", kind = "card" };
+var taxonomyPoints = StudyCardAuthoring.ReadPlan(ProofPlan(taxonomy,
+    taxonomy with { title = "mRNA definition", knowledge = "mRNA 携带遗传信息。", evidence = "mRNA 携带遗传信息" },
+    taxonomy with { title = "tRNA definition", knowledge = "tRNA 携带 amino acid。", evidence = "tRNA 携带 amino acid" },
+    taxonomy with { title = "rRNA definition", knowledge = "rRNA 构成 ribosome 的核心。", evidence = "rRNA 构成 ribosome 的核心" })
+    .Replace("\"wholeProof\":true", "\"wholeProof\":false"), taxonomyMaterial, 0, "biology");
+Check(taxonomyPoints.Count == 4 && taxonomyPoints.Select(point => point.Group).Distinct().Count() == 1
+    && taxonomyPoints[0].Knowledge.Contains("messenger RNA") && taxonomyPoints[2].Knowledge.Contains("amino acid"), "分类与各定义并列，保留原文英语");
+var memoryRequest = StudyCardAuthoring.Questions(taxonomyPoints.Take(2).ToArray(), "zh", StudyCardAuthoring.MemoryMode, 3);
+var applicationRequest = StudyCardAuthoring.Questions(taxonomyPoints.Take(2).ToArray(), "zh", StudyCardAuthoring.ApplicationMode, 3);
+Check(memoryRequest.Instructions.Contains("理解性默写") && memoryRequest.Instructions.Contains("观察结果和机制关键词")
+    && memoryRequest.Instructions.Contains("不需虚构情境") && applicationRequest.Instructions.Contains("解释证据或预测")
+    && memoryRequest.Instructions.Contains("在 front、answer、explanation 中沿用原词"), "制卡阶段按记忆或应用模式分别使用题型及语境规则");
+Check(memoryRequest.Instructions.Contains("配对用 matching") && memoryRequest.Instructions.Contains("排序用 sorting")
+    && memoryRequest.Instructions.Contains("复刻问答或复刻填空"), "记忆类制卡明确可使用配对、排序与理解性默写复刻");
+var matchingQuestion = """{"questions":[{"key":"a1","front":"配对 RNA 和相应作用。","answer":"mRNA 携带遗传信息，tRNA 携带 amino acid。","explanation":"两类 RNA 的作用不同。","interaction":{"version":1,"type":"matching","left":[{"id":"m","text":"mRNA"},{"id":"t","text":"tRNA"}],"right":[{"id":"a","text":"携带 amino acid"},{"id":"b","text":"携带遗传信息"}],"pairs":[{"left":"m","right":"b"},{"left":"t","right":"a"}]}}]}""";
+var sortingQuestion = """{"questions":[{"key":"a1","front":"一次蛋白质合成中排列与信息传递有关的过程。","answer":"先获得 mRNA，再发生翻译。","explanation":"RNA 携带遗传信息。","interaction":{"version":1,"type":"sorting","items":[{"text":"翻译"},{"text":"获得 mRNA"}],"correct_order":[1,0]}}]}""";
+Check(StudyCardAuthoring.ReadQuestions(matchingQuestion, [taxonomyPoints[0]], StudyCardAuthoring.MemoryMode).Single().Interaction.GetProperty("type").GetString() == "matching"
+    && StudyCardAuthoring.ReadQuestions(sortingQuestion, [taxonomyPoints[1]], StudyCardAuthoring.MemoryMode).Single().Interaction.GetProperty("type").GetString() == "sorting",
+    "共享规则接受站点的配对及排序答题协议");
+Reject(() => StudyCardAuthoring.ReadQuestions(matchingQuestion.Replace("\"id\":\"m\"", "\"html\":\"<b>mRNA</b>\",\"id\":\"m\""), [taxonomyPoints[0]], StudyCardAuthoring.MemoryMode),
+    "拒绝配对题中的生成 HTML");
+Reject(() => StudyCardAuthoring.ReadQuestions(sortingQuestion.Replace("\"text\":\"翻译\"", "\"html\":\"<b>翻译</b>\",\"text\":\"翻译\""), [taxonomyPoints[1]], StudyCardAuthoring.MemoryMode),
+    "拒绝排序题中的生成 HTML");
+using var questionInput = JsonDocument.Parse(memoryRequest.Input);
+var variantKeys = questionInput.RootElement.GetProperty("candidates").EnumerateArray().ToArray();
+Check(variantKeys.Length == 6 && variantKeys.Select(item => item.GetProperty("key").GetString()).Distinct().Count() == 6
+    && variantKeys.GroupBy(item => item.GetProperty("pointKey").GetString()).All(group => group.Count() == 3), "两个记忆点各分配三张不同短编号的题目");
+var variants = Enumerable.Range(0, 6).Select(index => new { key = $"a{index + 1}", front = $"RNA 测试情境 {index + 1}",
+    answer = "reference", explanation = "key evidence", interaction = new { version = 1, type = "text", grading = "semantic" } }).ToArray();
+string VariantOutput(IEnumerable<object> questions) => JsonSerializer.Serialize(new { questions });
+var authoredVariants = StudyCardAuthoring.ReadQuestions(VariantOutput(variants.Reverse()), taxonomyPoints.Take(2).ToArray(), StudyCardAuthoring.MemoryMode, 3);
+Check(authoredVariants.Take(3).All(question => question.CandidateId == taxonomyPoints[0].Id)
+    && authoredVariants.Skip(3).All(question => question.CandidateId == taxonomyPoints[1].Id)
+    && authoredVariants[0].Front == variants[0].front, "任意模型输出顺序仍按记忆点与变式身份归位");
+Reject(() => StudyCardAuthoring.ReadQuestions(VariantOutput(variants.Take(5)), taxonomyPoints.Take(2).ToArray(), StudyCardAuthoring.MemoryMode, 3), "拒绝缺少变式的结果");
+Reject(() => StudyCardAuthoring.ReadQuestions(VariantOutput(variants.Take(5).Append(variants[0])), taxonomyPoints.Take(2).ToArray(), StudyCardAuthoring.MemoryMode, 3), "拒绝重复变式短编号");
+Reject(() => StudyCardAuthoring.ReadQuestions(VariantOutput(variants.Take(5).Append(variants[5] with { front = variants[0].front })), taxonomyPoints.Take(2).ToArray(), StudyCardAuthoring.MemoryMode, 3), "拒绝重复题面");
+Reject(() => StudyCardAuthoring.Questions(taxonomyPoints, "zh", "other", 3), "拒绝未知制卡类型");
+Reject(() => StudyCardAuthoring.Questions(taxonomyPoints, "zh", StudyCardAuthoring.ApplicationMode, 0), "拒绝无效卡片数量");
+Check(new LanguageSettings().StudyCardsPerPoint == 3 && FloatingSettings.Fields.Single(field => field.Key == "studyCardsPerPoint").Maximum == 10,
+    "默认三张且数量设置范围为 1–10");
+var studyDraft = new StudyAuthoringDraft { Candidates = taxonomyPoints.ToArray(), Selected = taxonomyPoints.Take(2).Select(point => point.Id).ToArray(),
+    CardMode = StudyCardAuthoring.MemoryMode, CardsPerPoint = 3, Questions = authoredVariants.ToArray() };
+var receiptCards = studyDraft.Selected.SelectMany(point => Enumerable.Range(0, 3).Select(_ => (point, Guid.NewGuid()))).ToArray();
+Check(studyDraft.MatchesReceipt(receiptCards) && !studyDraft.MatchesReceipt(receiptCards[..5])
+    && !studyDraft.MatchesReceipt(receiptCards[..5].Append(receiptCards[0]).ToArray()), "多张卡片回执逐点核验数量和卡片身份");
+Reject(() => studyDraft.SelectMode(StudyCardAuthoring.ApplicationMode, 3), "未核验导入的批次不可改换类型");
+studyDraft.ImportLearner = "fixture"; studyDraft.ImportDigest = "receipt";
+studyDraft.SelectMode(StudyCardAuthoring.ApplicationMode, 3);
+Check(studyDraft.Questions == null && studyDraft.ImportDigest == null && studyDraft.Selected.Length == 2, "已导入后可使用同组记忆点生成另一类型");
+studyDraft.SelectMode(StudyCardAuthoring.MemoryMode, 3);
+Check(studyDraft.Questions?.Length == 6 && studyDraft.ImportDigest == "receipt", "切回已导入类型恢复原题与回执");
+var legacyStudyDraft = new StudyAuthoringDraft { Questions = [authoredVariants[0]], Selected = [taxonomyPoints[0].Id] };
+Check(legacyStudyDraft.EffectiveMode == StudyCardAuthoring.ApplicationMode && legacyStudyDraft.EffectiveCount == 1
+    && legacyStudyDraft.CardMode == null && legacyStudyDraft.CardsPerPoint == null, "历史单卡草稿仍按原次数和旧协议重试");
 var first = config.Freeze(session, "原始问题", []);
 var common = config.Editable("system.md"); File.AppendAllText(common, "\n本轮验证规则。\n");
 var revised = config.Freeze(session, "原始问题", []);

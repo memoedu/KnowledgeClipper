@@ -28,9 +28,13 @@ internal static class LanguageGraspMemoEdu
     {
         if (draft.ImportLearner != account.LearnerId || draft.Questions == null)
             throw new InvalidOperationException("接收账号已变化，原练习草稿保留在本机。");
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(new {
+        var bytes = draft.CardMode == null && draft.CardsPerPoint == null ? JsonSerializer.SerializeToUtf8Bytes(new {
             candidates = draft.SelectedCandidates(), questions = draft.Questions,
             language = "zh", question = draft.SourceText, title = draft.SourceTitle, route = "",
+        }, WorkflowJson.Options) : JsonSerializer.SerializeToUtf8Bytes(new {
+            candidates = draft.SelectedCandidates(), questions = draft.Questions,
+            language = "zh", question = draft.SourceText, title = draft.SourceTitle, route = "",
+            card_mode = draft.EffectiveMode, cards_per_point = draft.EffectiveCount,
         }, WorkflowJson.Options);
         using var response = await GraspMemoEduExport.RequestAsync(Http, HttpMethod.Post, "desktop-import-study", account.Secret, bytes, ct);
         if (!response.IsSuccessStatusCode)
@@ -38,8 +42,9 @@ internal static class LanguageGraspMemoEdu
         using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
         var result = document.RootElement;
         var digest = GraspMemoEduExport.Hash(bytes);
-        var ids = result.GetProperty("saved").EnumerateArray().Select(item => item.GetProperty("point_id").GetGuid()).ToArray();
-        if (result.GetProperty("digest").GetString() != digest || ids.Length != draft.Selected.Length || !ids.ToHashSet().SetEquals(draft.Selected))
+        var received = result.GetProperty("saved").EnumerateArray().Select(item =>
+            (PointId: item.GetProperty("point_id").GetGuid(), CardId: item.GetProperty("card_id").GetGuid())).ToArray();
+        if (result.GetProperty("digest").GetString() != digest || !draft.MatchesReceipt(received))
             throw new InvalidDataException("网站回执与本批候选不一致，原练习草稿已保留。");
         return digest;
     }

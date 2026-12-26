@@ -441,7 +441,7 @@ internal sealed class LanguageChatForm : Form
             }
             case "studyPlan":
             {
-                var (authoring, images) = StudyAuthoringDraft.Capture(root, Card(), Draft.Original, Text("requirements"));
+                var (authoring, images) = StudyAuthoringDraft.Capture(root, Card(), Draft.Original, Text("requirements"), Draft.Settings.StudyCardsPerPoint);
                 var request = StudyCardAuthoring.Plan(authoring.Material, null, "zh", authoring.Focus);
                 if (root.StudyAuthoring is { Questions: not null, ImportDigest: null })
                     throw new InvalidOperationException("请先重试本批导入。");
@@ -464,6 +464,14 @@ internal sealed class LanguageChatForm : Form
                 Save();
                 break;
             }
+            case "studyMode":
+            {
+                if (Busy || root.StudyAuthoring is not { } plan || plan.CardId != Card().Id)
+                    throw new InvalidOperationException("当前记忆点选择已改变。");
+                plan.SelectMode(Text("mode"), Draft.Settings.StudyCardsPerPoint);
+                Save();
+                break;
+            }
             case "studyImport":
             {
                 if (root.StudyAuthoring is not { } plan || plan.CardId != Card().Id || plan.ImportDigest != null)
@@ -475,9 +483,19 @@ internal sealed class LanguageChatForm : Form
                 await RunStudyAsync(async () => {
                     if (plan.Questions == null)
                     {
-                        var request = StudyCardAuthoring.Questions(selected, "zh");
-                        plan.Questions = (await GenerateStudyAsync("study-questions", request, [],
-                            output => StudyCardAuthoring.ReadQuestions(output, selected))).ToArray();
+                        plan.CardsPerPoint ??= Draft.Settings.StudyCardsPerPoint;
+                        plan.CardMode ??= StudyCardAuthoring.ApplicationMode;
+                        var questions = new List<StudyQuestion>();
+                        // Keep every variant for a point in one model request while bounding the batch size.
+                        foreach (var batch in selected.Chunk(Math.Max(1, 12 / plan.EffectiveCount)))
+                        {
+                            var request = StudyCardAuthoring.Questions(batch, "zh", plan.EffectiveMode, plan.EffectiveCount);
+                            questions.AddRange(await GenerateStudyAsync("study-questions", request, [],
+                                output => StudyCardAuthoring.ReadQuestions(output, batch, plan.EffectiveMode, plan.EffectiveCount)));
+                        }
+                        if (questions.Select(question => question.Front.Trim().Normalize()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != questions.Count)
+                            throw new InvalidDataException("出题结果含重复题面，原材料已保留。");
+                        plan.Questions = questions.ToArray();
                     }
                     plan.ImportLearner = account.LearnerId;
                     Save();

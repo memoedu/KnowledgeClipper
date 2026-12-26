@@ -124,6 +124,8 @@ internal sealed class LanguageSettingsForm : Form
         var questionCardContext = new CheckBox { Text = "正面附带前序问答", Checked = value.QuestionCardIncludeContext, AutoSize = true,
             Name = "knowledge-clipper.language.question-card-context", AccessibleName = "knowledge-clipper.language.question-card-context" };
         Add("问答卡片", questionCardContext);
+        var studyCardsPerPoint = Number(value.StudyCardsPerPoint, 1, StudyCardAuthoring.MaxCardsPerPoint, "study-cards-per-point");
+        Add("每个记忆点的默认制卡数量", studyCardsPerPoint);
         var showDictionary = new CheckBox { Text = "在制卡页显示划词翻译、词性、释义和例句（卡片始终保存该字段）",
             Checked = value.ShowDictionaryInPreview, AutoSize = true, Name = "knowledge-clipper.language.show-dictionary-preview" };
         Add("划词词典", showDictionary);
@@ -518,6 +520,7 @@ internal sealed class LanguageSettingsForm : Form
                     ReplayLastHotkey = replayHotkey.Text.Trim(),
                     DefaultToGraspMemoEdu = useStudyByDefault.Enabled ? useStudyByDefault.Checked : studyDefault,
                     AutoSyncStudyCards = syncCards.Checked,
+                    StudyCardsPerPoint = (int)studyCardsPerPoint.Value,
                     ModeDestinations = modeDestinations, RemNoteSdkEndpoint = remNoteEndpoint.Text.Trim(),
                     ExcerptDeckPath = excerptDeck.Text.Trim(), ExcerptModesDirectory = excerptModes.Text.Trim(),
                     OcrDefaultRoute = ((MaterialRoute)ocrRoute.SelectedItem).Id,
