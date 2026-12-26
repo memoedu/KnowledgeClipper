@@ -23,6 +23,16 @@ Check(!tutorRules.Freeze(session, "制卡", [], "integrate").Instructions.Contai
 
 var proof = "设 n 为奇数，令 n=2k+1，则 n²=4k(k+1)+1，故 n² 也是奇数。";
 var request = StudyCardAuthoring.Plan(proof, "math", "zh", wholeBlock: true);
+// Keep the standalone shared module covering the website's complete 13-subject registry without a sibling checkout during CI.
+var websiteSubjects = new[] { "math", "physics", "chemistry", "biology", "ml", "pl", "se", "cs", "english", "japanese", "chinese", "linguistics", "economics" };
+var subjectRules = StudyCardAuthoring.Plan("学习材料", null, "zh").Instructions.Split('\n')
+    .Where(line => line.StartsWith("- ", StringComparison.Ordinal) && line.Contains('：'))
+    .Select(line => line[2..line.IndexOf('：')]).ToHashSet(StringComparer.Ordinal);
+Check(subjectRules.SetEquals(websiteSubjects.Append("general")) && websiteSubjects.All(subject =>
+{
+    using var selectedPlan = JsonDocument.Parse(StudyCardAuthoring.Plan("学习材料", subject, "zh").Input);
+    return selectedPlan.RootElement.GetProperty("subject").GetString() == subject;
+}), "共享学科规则严格覆盖网站全部 13 门学科及通用规则");
 using var planInput = JsonDocument.Parse(request.Input);
 Check(planInput.RootElement.GetProperty("wholeBlock").GetBoolean()
     && request.Instructions.Contains("连续推导只占一个记忆组块"), "完整内容块传给共享制卡规则");
@@ -47,6 +57,37 @@ string ProofQuestion(string grading) => JsonSerializer.Serialize(new { questions
 Check(StudyCardAuthoring.ReadQuestions(ProofQuestion("semantic"), [proofPoints[0]]).Single().Answer == proof,
     "证明题保留完整作答目标");
 Reject(() => StudyCardAuthoring.ReadQuestions(ProofQuestion("exact"), [proofPoints[0]]), "完整证明采用开放复现");
+var poemMaterial = "春眠不觉晓，处处闻啼鸟。";
+var poemPlan = StudyCardAuthoring.Plan(poemMaterial, "chinese", "zh");
+using var poemInput = JsonDocument.Parse(poemPlan.Input);
+Check(poemPlan.Instructions.Contains("原文措辞记忆点") && poemPlan.Instructions.Contains("不能只有意象、情感或表达效果等文学赏析点")
+    && !poemInput.RootElement.TryGetProperty("cardMode", out _), "提取阶段独立保留原文默写目标且不区分制卡模式");
+var poemRecall = new { subject = "chinese", group = "春晓", groupSummary = "以春日晨起情景写春。", title = "春日晨起诗句",
+    knowledge = "春眠不觉晓，处处闻啼鸟。诗句写春眠未觉天明、醒来处处鸟鸣的情境。",
+    reason = "准确记忆与理解诗句。", evidence = poemMaterial, priority = "recommended", kind = "card", codeLanguage = (string?)null, target = (string?)"source_wording" };
+var poemAnalysis = poemRecall with { title = "春晓的听觉描写", knowledge = "诗人以清晨鸟鸣表现春日生机。", target = (string?)null };
+string PoemPlan(params object[] candidates) => JsonSerializer.Serialize(new { wholeProof = false, candidates });
+var poemPoints = StudyCardAuthoring.ReadPlan(PoemPlan(poemRecall, poemAnalysis), poemMaterial, 0, "chinese");
+Check(poemPoints.Count == 2 && poemPoints[0].Target == "source_wording" && poemPoints[0].Knowledge.Contains(poemMaterial)
+    && poemPoints[1].Target == null, "原文措辞与表达分析两个知识目标独立保留");
+Reject(() => StudyCardAuthoring.ReadPlan(PoemPlan(poemRecall with { knowledge = "写春日晨起与鸟鸣。" }), poemMaterial, 0, "chinese"), "原文记忆点不得用意译替代原句");
+Reject(() => StudyCardAuthoring.ReadPlan(PoemPlan(poemRecall with { kind = "practice" }), poemMaterial, 0, "chinese"), "原文记忆点必须是独立卡片");
+Reject(() => StudyCardAuthoring.ReadPlan(PoemPlan(poemRecall with { codeLanguage = "python" }), poemMaterial, 0, "chinese"), "原文记忆点不得携带编程目标");
+var poemMemoryRequest = StudyCardAuthoring.Questions([poemPoints[0]], "zh", StudyCardAuthoring.MemoryMode);
+var poemApplicationRequest = StudyCardAuthoring.Questions([poemPoints[0]], "zh", StudyCardAuthoring.ApplicationMode);
+Check(poemMemoryRequest.Instructions.Contains("记忆类型须考查理解性默写") && poemMemoryRequest.Instructions.Contains("不能把原句直接呈现在题面")
+    && poemApplicationRequest.Instructions.Contains("应用类型可考查原句的辨识"), "原文目标在记忆模式用语义线索复刻，在应用模式保留适当变式");
+var poemFill = """{"questions":[{"key":"a1","front":"表现春日睡醒时已听闻处处鸟鸣的诗句是：{{blank:b1}}，{{blank:b2}}。","answer":"春眠不觉晓，处处闻啼鸟。","explanation":"由不觉天明与听见啼鸟的语义复现原句。","interaction":{"version":1,"type":"fill_blank","grading":"exact","blanks":[{"id":"b1","answers":["春眠不觉晓"]},{"id":"b2","answers":["处处闻啼鸟"]}]}}]}""";
+var poemText = """{"questions":[{"key":"a1","front":"写出《春晓》中以睡眠和听觉同时描写春晨的两句诗。","answer":"春眠不觉晓，处处闻啼鸟。","explanation":"先写未觉天明，再写醒后所闻。","interaction":{"version":1,"type":"text","grading":"exact","answers":["春眠不觉晓，处处闻啼鸟。"]}}]}""";
+var poemChoice = """{"questions":[{"key":"a1","front":"哪种情形与《春晓》这两句的情境一致？","answer":"春日清晨睡醒后听见鸟鸣。","explanation":"诗句同时写春眠与鸟鸣。","interaction":{"version":1,"type":"choice","options":[{"id":"a","text":"春日清晨睡醒后听见鸟鸣"},{"id":"b","text":"秋日夜晚见到落花"}],"correct_id":"a"}}]}""";
+Check(StudyCardAuthoring.ReadQuestions(poemFill, [poemPoints[0]], StudyCardAuthoring.MemoryMode).Single().Interaction.GetProperty("grading").GetString() == "exact"
+    && StudyCardAuthoring.ReadQuestions(poemText, [poemPoints[0]], StudyCardAuthoring.MemoryMode).Single().Interaction.GetProperty("type").GetString() == "text",
+    "原文记忆点可使用准确填空及理解性默写问答");
+Reject(() => StudyCardAuthoring.ReadQuestions(poemText.Replace("\"grading\":\"exact\"", "\"grading\":\"semantic\""), [poemPoints[0]], StudyCardAuthoring.MemoryMode), "原文记忆点拒绝语义判题");
+Reject(() => StudyCardAuthoring.ReadQuestions(poemChoice, [poemPoints[0]], StudyCardAuthoring.MemoryMode), "原文记忆点不以识别选项代替默写");
+Check(StudyCardAuthoring.ReadQuestions(poemChoice, [poemPoints[0]], StudyCardAuthoring.ApplicationMode).Count == 1, "原文应用卡可用相关情境辨识");
+Reject(() => StudyCardAuthoring.ReadQuestions(poemFill.Replace("\"id\":\"b1\"", "\"type\":\"text\",\"id\":\"b1\""), [poemPoints[0]], StudyCardAuthoring.MemoryMode), "拒绝填空中混用未定义题型字段");
+Reject(() => StudyCardAuthoring.ReadQuestions(poemChoice.Replace("\"correct_id\":\"a\"", "\"correct_id\":\"a\",\"grading\":\"exact\""), [poemPoints[0]], StudyCardAuthoring.ApplicationMode), "拒绝选择题混用 grading");
 var taxonomyMaterial = "参与蛋白质合成的 RNA 包括 messenger RNA (mRNA)、transfer RNA (tRNA) 和 ribosomal RNA (rRNA)。mRNA 携带遗传信息，tRNA 携带 amino acid，rRNA 构成 ribosome 的核心。";
 var taxonomyRequest = StudyCardAuthoring.Plan(taxonomyMaterial, "biology", "zh");
 Check(taxonomyRequest.Instructions.Contains("原文使用英语表达") && taxonomyRequest.Instructions.Contains("在 group、groupSummary、title、knowledge 中忠实保留")
@@ -77,6 +118,10 @@ Reject(() => StudyCardAuthoring.ReadQuestions(matchingQuestion.Replace("\"id\":\
     "拒绝配对题中的生成 HTML");
 Reject(() => StudyCardAuthoring.ReadQuestions(sortingQuestion.Replace("\"text\":\"翻译\"", "\"html\":\"<b>翻译</b>\",\"text\":\"翻译\""), [taxonomyPoints[1]], StudyCardAuthoring.MemoryMode),
     "拒绝排序题中的生成 HTML");
+Reject(() => StudyCardAuthoring.ReadQuestions(matchingQuestion.Replace("\"left\":\"m\"", "\"id\":\"unused\",\"left\":\"m\""), [taxonomyPoints[0]], StudyCardAuthoring.MemoryMode),
+    "拒绝配对答案键中的未定义字段");
+Reject(() => StudyCardAuthoring.ReadQuestions(sortingQuestion.Replace("\"text\":\"翻译\"", "\"id\":\"s1\",\"text\":\"翻译\""), [taxonomyPoints[1]], StudyCardAuthoring.MemoryMode),
+    "拒绝排序条目混用 id 字段");
 using var questionInput = JsonDocument.Parse(memoryRequest.Input);
 var variantKeys = questionInput.RootElement.GetProperty("candidates").EnumerateArray().ToArray();
 Check(variantKeys.Length == 6 && variantKeys.Select(item => item.GetProperty("key").GetString()).Distinct().Count() == 6
