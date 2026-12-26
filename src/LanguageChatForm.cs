@@ -657,9 +657,9 @@ internal sealed class LanguageChatForm : Form
     {
         var output = await SendStudyAsync(action, request, images);
         try { return validate(output); }
-        catch (InvalidDataException)
+        catch (InvalidDataException error)
         {
-            output = await SendStudyAsync(action, StudyCardAuthoring.Repair(request), images);
+            output = await SendStudyAsync(action, StudyCardAuthoring.Repair(request, error.Message), images);
             return validate(output);
         }
     }

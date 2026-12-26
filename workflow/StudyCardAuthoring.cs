@@ -25,6 +25,30 @@ public static class StudyCardAuthoring
     private const string Derivation = "derivation";
     private const string SourceWording = "source_wording";
     private const int MaxProofPoints = 3;
+    private const string UnknownInteraction = "interaction 必须使用 version:1 和已支持的 type（text、fill_blank、choice、true_false、matching、sorting），并且不能含 html 或 extract_pattern。";
+    private const string InvalidQuestionContent = "必须提供不同的有效 front 与 answer，以及非空的 explanation。";
+    private const string OpenReproductionRequired = "完整推导和代码实现必须使用 text/semantic 开放复现。";
+    private const string SourceRecallRequired = "原文措辞的记忆卡必须使用 text/exact 或 fill_blank/exact 复刻题。";
+    private const string InvalidJavaCheck = "Java 测试必须含完整 reference、3 至 8 组 input/output 以及至少两种不同结果。";
+
+    private static readonly Dictionary<string, string> InteractionRequirements = new(StringComparer.Ordinal)
+    {
+        ["text"] = "text 必须含 grading（semantic 或 exact）；exact 还必须含非空字符串数组 answers，不能含其他题型字段。",
+        ["fill_blank"] = "fill_blank 必须含 grading（semantic 或 exact）与 blanks；每个 blank 必须含 id、非空字符串数组 answers，并对应 front 中唯一的填空标记。",
+        ["choice"] = "choice 必须含 options（每项 id、text）与 correct_id（单选）或 multiple:true、correct_ids（多选），不能混用两种答案字段。",
+        ["true_false"] = "true_false 必须含 statements；每个 statement 必须包含 id、text 和 JSON 布尔值 correct（true 或 false），不能省略 correct 或写成字符串。",
+        ["matching"] = "matching 必须含 left、right（每项 id、text）与 pairs（每项 left、right 编号），不能混用其他题型字段。",
+        ["sorting"] = "sorting 必须含 items（每项仅 text）与 correct_order（从 0 开始、完整且不重复的整数索引），不能混用其他题型字段。",
+    };
+
+    private static readonly HashSet<string> FixedValidationReasons = new(StringComparer.Ordinal)
+    {
+        UnknownInteraction, InvalidQuestionContent, OpenReproductionRequired, SourceRecallRequired, InvalidJavaCheck,
+        "候选数量无效。", "记忆点缺少可靠的学科、提取目标或来源信息。", "制卡引用了不存在的图片。",
+        "制卡引用未出现在原材料中。", "原文措辞记忆点必须在知识陈述中逐字保留原句。", "候选包含重复提取目标。",
+        "完整推导必须属于同一个组。", "推导组必须有一个核心推导和至多两个补选点。", "出题结果与所选范围不匹配。",
+        "出题编号与所选目标不匹配。", "出题结果含重复题面。", "模型未返回可用的制卡结果。", "制卡结果格式无效，原材料已保留。",
+    };
 
     private static readonly Dictionary<string, string> SubjectRules = new(StringComparer.Ordinal)
     {
@@ -149,7 +173,7 @@ public static class StudyCardAuthoring
             target 为 source_wording 时，记忆类型须考查理解性默写，使用 text/exact 或 fill_blank/exact；由诗意、含义、意象、情感或原句所在语境给出线索，变化线索可从不同角度指向同一原句，不能把原句直接呈现在题面让学习者抄写。answer 和每个实际答案键准确使用 knowledge 中保留的原文措辞，不能接受改写或以分析、赏析替代默写。应用类型可考查原句的辨识、在恰当语境的使用或有依据的理解，但仍须指向同一原文措辞。
             interaction 使用现有网站协议 version:1。以下是各题型的完整最简结构，严格按所选题型的字段编写；不能加未定义字段、混用其他题型的字段、输出 html、extract_pattern 或多余包装。除明确说明外不加可选字段，答案文本与显示文本使用 JSON 字符串，布尔值和索引遵守相应题型规定的数据类型。id 为以字母开头的唯一短编号，仅可含英文字母、数字、下划线和连字符。
             开放复现用 {"version":1,"type":"text","grading":"semantic"}。精确问答用 {"version":1,"type":"text","grading":"exact","answers":["准确答案"]}。填空用 {"version":1,"type":"fill_blank","grading":"exact","blanks":[{"id":"b1","answers":["答案"]}]}，grading 也可用 semantic；blanks 的每项仅 id 与非空的字符串 answers 数组。front 中每个空必须恰好有一个 {{blank:b1}} 这样的标记，标记与 blanks 一一对应且置于 LaTeX 数学定界符外，不加其他假空位或在题面显示答案。
-            单选用 {"version":1,"type":"choice","options":[{"id":"a","text":"选项甲"},{"id":"b","text":"选项乙"}],"correct_id":"a"}。多选时添加 multiple:true 并把 correct_id 换为 correct_ids:["a","b"]，不能同时填写两个答案字段；选项须至少两个且内容不同，正确编号必须存在。判断用 {"version":1,"type":"true_false","statements":[{"id":"s1","text":"待判断陈述","correct":true}]}，correct 为布尔值。
+            单选用 {"version":1,"type":"choice","options":[{"id":"a","text":"选项甲"},{"id":"b","text":"选项乙"}],"correct_id":"a"}。多选时添加 multiple:true 并把 correct_id 换为 correct_ids:["a","b"]，不能同时填写两个答案字段；选项须至少两个且内容不同，正确编号必须存在。判断用 {"version":1,"type":"true_false","statements":[{"id":"s1","text":"正确的待判断陈述","correct":true},{"id":"s2","text":"错误的待判断陈述","correct":false}]}。每一项都必须显式提供 correct，值只能为 JSON 布尔值 true 或 false，不能省略、写成字符串或使用其他答案字段。
             配对用 matching，格式为 {"version":1,"type":"matching","left":[{"id":"l1","text":"左项"}],"right":[{"id":"r1","text":"对应项"}],"pairs":[{"left":"l1","right":"r1"}]}。left/right 各自编号唯一，pairs 仅引用已有编号且每个左右编号各用至多一次，可有未配对的合理干扰项。排序用 sorting，格式为 {"version":1,"type":"sorting","items":[{"text":"后一步"},{"text":"先一步"}],"correct_order":[1,0]}，items 每项仅含 text 且以打乱顺序呈现，correct_order 只含从 0 开始的整数索引，完整覆盖每一项且不重复。choice、true_false、matching、sorting 均不填写 grading 或 answers。配对与排序只用于确有可独立考查的对应关系或顺序的知识点，不把多个互不相关的知识目标凑成一道题。编程题用 text/semantic，注明语言、约束、输入输出及例子，另给可检查的参考实现和关键边界。
             codeLanguage 为 java 时另返回 javaCheck，其中 reference 是不带 Markdown 围栏、读取标准输入的完整 Java Main 类，cases 是 3 至 8 组 {"input":"标准输入","output":"预期标准输出"}。覆盖普通、关键边界及常见错误，至少两种不同结果。没有要求写 Java 的题目不要输出 javaCheck。
             只返回 JSON 对象 {"questions":[{"key":"a1","front":"题面","answer":"答案","explanation":"依据","interaction":{"version":1,"type":"text","grading":"semantic"}}]}。
@@ -160,9 +184,27 @@ public static class StudyCardAuthoring
         return new(instructions, JsonSerializer.Serialize(new { cardMode, cardsPerPoint, candidates }, Json));
     }
 
-    public static StudyAuthoringRequest Repair(StudyAuthoringRequest request) => request with {
-        Instructions = request.Instructions + "\n\n上次结果未通过校验。只返回指定 JSON。如果输入带有短编号，保留每个给定编号。逐项检查适用的必填字段、选项与答案键、填空标记或来源原话，删除未定义字段后重新独立作答。",
+    public static StudyAuthoringRequest Repair(StudyAuthoringRequest request, string? failureHint = null) => request with {
+        Instructions = request.Instructions + "\n\n上次结果未通过校验。只返回指定 JSON。如果输入带有短编号，保留每个给定编号。逐项检查适用的必填字段、选项与答案键、填空标记或来源原话，删除未定义字段后重新独立作答。"
+            + (ValidationHint(failureHint) is { } reason ? "\n具体校验要求：" + reason : ""),
     };
+
+    /// <summary>Only fixed validator messages and machine-assigned short keys may enter the repair prompt.</summary>
+    public static string? ValidationHint(string? message)
+    {
+        if (message == null) return null;
+        var reason = message;
+        const string prefix = "题目 a";
+        if (message.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            var endOfKey = message.IndexOf('：', prefix.Length);
+            if (endOfKey < 0 || !int.TryParse(message.AsSpan(prefix.Length, endOfKey - prefix.Length), out var number)
+                || number < 1 || number > MaxCandidates * MaxCardsPerPoint
+                || !message[..endOfKey].Equals("题目 " + WireKey(number - 1), StringComparison.Ordinal)) return null;
+            reason = message[(endOfKey + 1)..];
+        }
+        return FixedValidationReasons.Contains(reason) || InteractionRequirements.ContainsValue(reason) ? message : null;
+    }
 
     public static IReadOnlyList<StudyQuestion> ReadQuestions(string output, IReadOnlyList<StudyCandidate> selected,
         string cardMode = ApplicationMode, int cardsPerPoint = 1)
@@ -178,26 +220,27 @@ public static class StudyCardAuthoring
         {
             if (question?.Key == null || !selectedByKey.Remove(question.Key, out var candidate))
                 throw new InvalidDataException("出题编号与所选目标不匹配。");
+            var key = "题目 " + question.Key + "：";
             Require(Visible(question.Front, 16000)
                 && Visible(question.Answer, 16000) && Visible(question.Explanation, 16000)
-                && !string.Equals(question.Front.Trim(), question.Answer.Trim(), StringComparison.OrdinalIgnoreCase)
-                && KnownInteraction(question.Interaction), "题目缺少有效题面、答案或交互协议。");
+                && !string.Equals(question.Front.Trim(), question.Answer.Trim(), StringComparison.OrdinalIgnoreCase), key + InvalidQuestionContent);
+            Require(KnownInteraction(question.Interaction), key + InteractionRequirement(question.Interaction));
             if (candidate.Target == Derivation || candidate.CodeLanguage != null)
                 Require(question.Interaction.GetProperty("type").GetString() == "text"
                     && question.Interaction.TryGetProperty("grading", out var grading)
                     && grading.ValueKind == JsonValueKind.String && grading.GetString() == "semantic",
-                    "完整推导和代码实现必须使用开放复现。");
+                    key + OpenReproductionRequired);
             if (candidate.Target == SourceWording && cardMode == MemoryMode)
                 Require(question.Interaction.GetProperty("type").GetString() is "text" or "fill_blank"
                     && question.Interaction.TryGetProperty("grading", out var sourceGrading)
                     && sourceGrading.ValueKind == JsonValueKind.String && sourceGrading.GetString() == "exact",
-                    "原文措辞的记忆卡必须使用复刻问答或复刻填空。");
+                    key + SourceRecallRequired);
             if (question.JavaCheck is { } check)
                 Require(candidate.CodeLanguage == "java" && Visible(check.Reference, 16000)
                     && check.Cases != null && check.Cases.Length is >= 3 and <= 8
                     && check.Cases.All(test => test?.Input is { Length: <= 8192 } && test.Output is { Length: <= 8192 })
                     && check.Cases.Select(test => test.Output.Trim()).Distinct(StringComparer.Ordinal).Count() >= 2,
-                    "Java 测试缺少有效边界或参考实现。");
+                    key + InvalidJavaCheck);
             questions.Add(question.Key, new(candidate.Id, question.Front, question.Answer, question.Explanation, question.Interaction, question.JavaCheck));
         }
         CheckDistinct(questions.Values.Select(question => question.Front), "出题结果含重复题面。");
@@ -213,6 +256,11 @@ public static class StudyCardAuthoring
     }
 
     private static string WireKey(int index) => "a" + (index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string InteractionRequirement(JsonElement interaction) =>
+        interaction.ValueKind == JsonValueKind.Object && interaction.TryGetProperty("type", out var type)
+        && type.ValueKind == JsonValueKind.String && InteractionRequirements.TryGetValue(type.GetString()!, out var requirement)
+            ? requirement : UnknownInteraction;
 
     private static bool KnownInteraction(JsonElement interaction) => interaction.ValueKind == JsonValueKind.Object
         && interaction.TryGetProperty("version", out var version) && version.ValueKind == JsonValueKind.Number

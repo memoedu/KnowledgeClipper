@@ -28,11 +28,20 @@ try
         ["read-plan"] => StudyCardAuthoring.ReadPlan(Field("output"), Field("material"), body.GetProperty("imageCount").GetInt32(), subject),
         ["questions"] => StudyCardAuthoring.Questions(Selected(), Field("language"), cardMode, count),
         ["read-questions"] => StudyCardAuthoring.ReadQuestions(Field("output"), Selected(), cardMode, count),
-        ["repair"] => StudyCardAuthoring.Repair(new(Field("instructions"), Field("input"))),
+        ["repair"] => StudyCardAuthoring.Repair(new(Field("instructions"), Field("input")),
+            body.TryGetProperty("failureHint", out var hint) && hint.ValueKind == JsonValueKind.String ? hint.GetString() : null),
         _ => throw new InvalidDataException("Unknown command."),
     };
     Console.WriteLine(JsonSerializer.Serialize(result, json));
     return 0;
+}
+catch (InvalidDataException error) when (args is ["read-plan"] or ["read-questions"])
+{
+    if (StudyCardAuthoring.ValidationHint(error.Message) is { } hint)
+        Console.Error.WriteLine("study_validation:" + hint);
+    else
+        Console.Error.WriteLine("Invalid study-card authoring request or result.");
+    return 1;
 }
 catch (Exception error) when (error is JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or FormatException)
 {

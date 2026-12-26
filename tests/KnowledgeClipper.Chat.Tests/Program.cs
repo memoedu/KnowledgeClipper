@@ -109,6 +109,29 @@ Check(memoryRequest.Instructions.Contains("理解性默写") && memoryRequest.In
     && memoryRequest.Instructions.Contains("在 front、answer、explanation 中沿用原词"), "制卡阶段按记忆或应用模式分别使用题型及语境规则");
 Check(memoryRequest.Instructions.Contains("配对用 matching") && memoryRequest.Instructions.Contains("排序用 sorting")
     && memoryRequest.Instructions.Contains("复刻问答或复刻填空"), "记忆类制卡明确可使用配对、排序与理解性默写复刻");
+var trueFalseQuestions = """{"questions":[{"key":"a1","front":"列举相关类型。","answer":"三种 RNA。","explanation":"分类关系。","interaction":{"version":1,"type":"text","grading":"semantic"}},{"key":"a2","front":"判断相关陈述。","answer":"两种说法一真一假。","explanation":"辨析作用。","interaction":{"version":1,"type":"true_false","statements":[{"id":"s1","text":"陈述甲","correct":true},{"id":"s2","text":"陈述乙","correct":false}]}}]}""";
+var twoPoints = taxonomyPoints.Take(2).ToArray();
+Check(StudyCardAuthoring.ReadQuestions(trueFalseQuestions, twoPoints).Count == 2, "判断题每项可使用布尔答案 true 或 false");
+string ValidationMessage(string malformed)
+{
+    try { StudyCardAuthoring.ReadQuestions(malformed, twoPoints); }
+    catch (InvalidDataException error) { return error.Message; }
+    throw new Exception("应拒绝无效判断题。");
+}
+var missingCorrect = ValidationMessage(trueFalseQuestions.Replace(",\"correct\":false", ""));
+var stringCorrect = ValidationMessage(trueFalseQuestions.Replace("\"correct\":false", "\"correct\":\"false\""));
+Check(missingCorrect == stringCorrect && missingCorrect.StartsWith("题目 a2：", StringComparison.Ordinal)
+    && missingCorrect.Contains("statements") && missingCorrect.Contains("布尔值 correct")
+    && StudyCardAuthoring.ValidationHint(missingCorrect) == missingCorrect, "判断项缺失 correct 或错误类型时提供具体且受控的原始题号校验要求");
+var repairRequest = StudyCardAuthoring.Repair(memoryRequest, missingCorrect);
+Check(repairRequest.Input == memoryRequest.Input && repairRequest.Instructions.StartsWith(memoryRequest.Instructions, StringComparison.Ordinal)
+    && repairRequest.Instructions.Contains(missingCorrect, StringComparison.Ordinal), "重试保留原材料及全部规则并附加具体校验原因");
+var unknownType = ValidationMessage(trueFalseQuestions.Replace("\"true_false\"", "\"UNTRUSTED_MODEL_CONTENT\""));
+Check(!unknownType.Contains("UNTRUSTED_MODEL_CONTENT") && StudyCardAuthoring.ValidationHint(unknownType) == unknownType
+    && StudyCardAuthoring.ValidationHint(missingCorrect.Replace("a2：", "a999999：")) == null
+    && StudyCardAuthoring.ValidationHint(missingCorrect + "\nUNTRUSTED_MODEL_CONTENT") == null
+    && !StudyCardAuthoring.Repair(memoryRequest, "UNTRUSTED_MODEL_CONTENT").Instructions.Contains("UNTRUSTED_MODEL_CONTENT"),
+    "错误类型、无效短编号、额外文本和任意外部提示不得进入修复信息");
 var matchingQuestion = """{"questions":[{"key":"a1","front":"配对 RNA 和相应作用。","answer":"mRNA 携带遗传信息，tRNA 携带 amino acid。","explanation":"两类 RNA 的作用不同。","interaction":{"version":1,"type":"matching","left":[{"id":"m","text":"mRNA"},{"id":"t","text":"tRNA"}],"right":[{"id":"a","text":"携带 amino acid"},{"id":"b","text":"携带遗传信息"}],"pairs":[{"left":"m","right":"b"},{"left":"t","right":"a"}]}}]}""";
 var sortingQuestion = """{"questions":[{"key":"a1","front":"一次蛋白质合成中排列与信息传递有关的过程。","answer":"先获得 mRNA，再发生翻译。","explanation":"RNA 携带遗传信息。","interaction":{"version":1,"type":"sorting","items":[{"text":"翻译"},{"text":"获得 mRNA"}],"correct_order":[1,0]}}]}""";
 Check(StudyCardAuthoring.ReadQuestions(matchingQuestion, [taxonomyPoints[0]], StudyCardAuthoring.MemoryMode).Single().Interaction.GetProperty("type").GetString() == "matching"
