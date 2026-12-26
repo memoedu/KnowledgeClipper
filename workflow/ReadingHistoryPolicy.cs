@@ -2,9 +2,10 @@ namespace KnowledgeClipper.Workflow;
 
 public static class ReadingHistoryPolicy
 {
+    public const string LookupSource = "site-deepseek-flash";
     public static LanguageLookupResult? Meaning(LanguageHistoryMatch history, string? context) =>
         string.IsNullOrWhiteSpace(context) ? null : history.Candidates.Select(c => c.Lookup)
-            .FirstOrDefault(lookup => lookup != null && lookup.ContextText == context);
+            .FirstOrDefault(lookup => lookup != null && lookup.Source == LookupSource && lookup.ContextText == context);
 
     public static bool ReplayOnly(bool quick, LanguageHistoryMatch history) => quick && history.Candidates.Count != 0;
 
@@ -12,7 +13,7 @@ public static class ReadingHistoryPolicy
         bool contextEnabled, Task<LanguageLookupResult?> meaning)
     {
         var expected = LanguageHistoryLookup.Key(material.SelectedText);
-        var candidates = history.Candidates.Where(c => c.CanPlay && LanguageHistoryLookup.Key(c.AudioText) == expected).ToArray();
+        var candidates = history.Candidates.Where(c => c.CanPlay && c.VerbatimSelection && LanguageHistoryLookup.Key(c.AudioText) == expected).ToArray();
         if (!contextEnabled || candidates.Length == 0) return candidates.FirstOrDefault();
         var sameSentence = candidates.FirstOrDefault(c => !string.IsNullOrWhiteSpace(material.ContextText) &&
             c.AudioContextText == material.ContextText);

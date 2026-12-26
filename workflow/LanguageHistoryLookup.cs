@@ -6,7 +6,7 @@ namespace KnowledgeClipper.Workflow;
 
 public sealed record LanguageHistoryCandidate(string SourceId, string SessionId, LanguageLookupResult? Lookup,
     string? Pronunciation, string? ContextText, string? AudioContextText, string AudioText, LanguageSettings AudioSettings,
-    string? AudioPath, string AudioSourceDraftId, bool CanPlay, bool HasCard);
+    string? AudioPath, string AudioSourceDraftId, bool CanPlay, bool HasCard, bool VerbatimSelection = false);
 
 public sealed record LanguageHistoryMatch(IReadOnlyList<LanguageHistoryCandidate> Candidates)
 {
@@ -117,7 +117,8 @@ public sealed class LanguageHistoryLookup
                         .Select(child => child!.Lookup?.Pronunciation ?? child.PreviewContent?.Fields?.Pronunciation)
                         .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
                 result.Add(new(draft.Id, parent?.Id ?? draft.Id, lookup, pronunciation, draft.Original.ContextText, source?.Original.ContextText,
-                    audioText, settings, path, audio?.SourceDraftId ?? owner.Id, canPlay, hasCard));
+                    audioText, settings, path, audio?.SourceDraftId ?? owner.Id, canPlay, hasCard,
+                    canPlay && Path.GetFileName(path!).EndsWith("-" + StreamingSpeech.AudioCacheKey(audioText, SpeechPurpose.Selection, settings) + ".mp3", StringComparison.OrdinalIgnoreCase)));
             }
             return new(result.OrderByDescending(c => drafts[c.SourceId].Original.CapturedAt).ThenBy(c => c.SourceId, StringComparer.Ordinal).ToArray());
         }

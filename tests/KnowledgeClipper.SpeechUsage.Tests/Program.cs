@@ -35,6 +35,8 @@ Check(StreamingSpeech.SynthesisProvider == "mimo", "New synthesis uses MiMo for 
 var key = StreamingSpeech.AudioCacheKey("selected", SpeechPurpose.Selection, settings);
 var legacyKey = StreamingSpeech.LegacyAudioCacheKey("selected", SpeechPurpose.Selection, settings);
 var guidedKey = StreamingSpeech.GuidedAudioCacheKey("selected", SpeechPurpose.Selection, settings);
+var previousMimoKey = StreamingSpeech.PreviousMimoAudioCacheKey("selected", SpeechPurpose.Selection, settings);
+Check(StreamingSpeech.MatchesAudioCacheKey("history-" + previousMimoKey + ".mp3", "selected", SpeechPurpose.Selection, settings), "Previous MiMo recordings remain playable");
 var previousKey = StreamingSpeech.PreviousAudioCacheKey("selected", SpeechPurpose.Selection, settings);
 Check(key != legacyKey && key != guidedKey && key != previousKey, "MiMo-only routing has its own synthesis identity");
 Check(StreamingSpeech.MatchesAudioCacheKey("history-" + previousKey + ".mp3", "selected", SpeechPurpose.Selection, settings), "Previous English/OpenAI recordings remain playable");
@@ -72,6 +74,11 @@ using (var speech = new StreamingSpeech(Path.Combine(AppContext.BaseDirectory, "
     Check(contextual.SpeechError == null && contextual.RecordedText == "selected region" &&
         File.ReadAllText(contextual.AudioPath!) == "selected region",
         "Context containing a formula never expands the text sent to the speech helper");
+    var squire = new ClipDraft { Id = Guid.NewGuid().ToString("N"),
+        Original = new("Squire", "The Squire greeted the visitors. A definition and example follow.") };
+    await speech.SpeakAsync(squire, false, () => { });
+    Check(squire.SpeechError == null && File.ReadAllText(squire.AudioPath!) == "Squire",
+        "Squire is the only text sent to synthesis");
     var selectionAudio = draft.AudioPath;
     await speech.SpeakTextAsync(draft, "the complete sentence", SpeechPurpose.Sentence, false, () => { });
     Check(draft.SpeechError == null && draft.AudioPath == selectionAudio, "Sentence keeps default AudioPath");

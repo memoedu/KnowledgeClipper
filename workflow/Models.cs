@@ -200,7 +200,7 @@ public sealed record LanguageSettings
 }
 
 public sealed record SpeechAudioReference(string SourceDraftId, string Text, LanguageSettings Settings, string AudioPath);
-public sealed record LanguageLookupResult(string MeaningZh, string? Pronunciation, string? ContextText);
+public sealed record LanguageLookupResult(string MeaningZh, string? Pronunciation, string? ContextText, string? Source = null);
 public sealed record DictionarySense(string Definition, string[] Examples);
 public sealed record DictionaryEntry(string PartOfSpeech, DictionarySense[] Senses);
 public sealed record DirectDictionaryDetails(string Target, string Language, string? Translation, string? PartOfSpeech,

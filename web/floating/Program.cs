@@ -45,14 +45,14 @@ public static class Browser
     internal static ValueTask<T> Port<T>(string op, object? data = null, CancellationToken ct = default) =>
         Js.InvokeAsync<T>("clipperHost.call", ct, [op, data]);
 
-    public sealed class Transport : HttpMessageHandler
+    public sealed class Transport(string operation = "model") : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(ct);
             var result = request.Method == HttpMethod.Get
                 ? await Port<HostResponse>("reference", request.RequestUri!.AbsoluteUri, ct)
-                : await Port<HostResponse>("model", new { path = request.RequestUri!.AbsolutePath, body }, ct);
+                : await Port<HostResponse>(operation, new { path = request.RequestUri!.AbsolutePath, body }, ct);
             return new((HttpStatusCode)result.Status) {Content = new StringContent(result.Content, Encoding.UTF8, result.Mime)};
         }
     }
