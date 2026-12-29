@@ -150,7 +150,7 @@ function CardEditor({card,state,onIntegrate}:{card:Card;state:State;onIntegrate:
       <summary>网站卡片 · 注记与注释</summary>
       <label>注记<textarea disabled={frozen} value={mnemonic} placeholder="这个记忆点的共用提示"
         onChange={e=>{setMnemonic(e.target.value);send('editCard',{cardId:card.id,mnemonic:e.target.value});}}/></label>
-      <label>注释<textarea disabled={frozen} value={note} placeholder="本题的解释，翻面后显示"
+      <label>注释<textarea disabled={frozen} value={note} placeholder="选填的本题补充注释，翻面后显示"
         onChange={e=>{setNote(e.target.value);send('editCard',{cardId:card.id,note:e.target.value});}}/></label>
     </details>
     <div className="tools card-tools"><ActionButton disabled={auxiliaryUnavailable||!(front.trim()||back.trim()||frontAnnotation.trim()||annotation.trim()||(state.hasDialogue??state.messages.length))} aria-busy={auxiliary?.busy&&state.proposals.some(p=>p.action==='formalize-all'&&p.status==='pending')||false} onClick={()=>send('compose',{cardId:card.id,action:'formalize-all',requirements})}>全部书面化</ActionButton>
@@ -223,7 +223,16 @@ function App(){
   const focusTab=useRef(false);
   const draggedTab=useRef<string|null>(null);
   const [dropTarget,setDropTarget]=useState<{id:string;after:boolean}|null>(null);
-  useLayoutEffect(()=>{if(focusTab.current){document.getElementById(`conversation-${state.conversationId||'main'}`)?.focus({preventScroll:true});focusTab.current=false;}},[state.conversationId]);
+  useLayoutEffect(()=>{
+    const tab=document.getElementById(`conversation-${state.conversationId||'main'}`);
+    const list=tab?.closest('[role="tablist"]');
+    if(tab&&list){
+      const selected=tab.getBoundingClientRect(), visible=list.getBoundingClientRect();
+      if(selected.left<visible.left)list.scrollLeft+=selected.left-visible.left;
+      else if(selected.right>visible.right)list.scrollLeft+=selected.right-visible.right;
+    }
+    if(focusTab.current){tab?.focus({preventScroll:true});focusTab.current=false;}
+  },[state.conversationId]);
   useEffect(()=>{
     const undoClosed=(event:KeyboardEvent)=>{
       if(event.defaultPrevented||!(event.ctrlKey||event.metaKey)||event.altKey||event.shiftKey||event.isComposing||event.key.toLowerCase()!=='z')return;
