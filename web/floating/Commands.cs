@@ -81,7 +81,11 @@ public sealed partial class BrowserSession
         if (screen == "language") await Read(settings.LanguageAutoRead,true);
         if (screen != "question" || !route.SendOnce && !route.Quick) return;
         var chat = draft.Chat!;
-        if (route.SendOnce) { await Coordinator(chat).SendAsync(models,ct:lifetime.Token); return; }
+        if (route.SendOnce) {
+            if (options.Background) await Coordinator(chat).SendAsync(models,ct:lifetime.Token);
+            else _ = SendConversationAsync(chat);
+            return;
+        }
         var mode = EntryRouting.ModeId(modes, "question");
         var result = await content.ProcessAsync(material, mode, modes, settings, lifetime.Token, "解释：" + material.SelectedText);
         var basic = result.Basic ?? throw new InvalidDataException(result.Answer?.DisplayText ?? "暂未取得问答结果。");

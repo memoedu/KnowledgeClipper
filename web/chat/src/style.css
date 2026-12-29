@@ -4,7 +4,7 @@
 /* Hallmark · component: conversation tabs and fork action · existing desktop tokens
  * states: default · hover · focus · active · disabled · loading · error · success
  * pre-emit critique: P4 H4 E4 S5 R5 V4 */
-.conversation-tabs{display:flex;gap:6px;padding:10px 20px 0;min-width:0}
+.conversation-tabs{display:flex;gap:6px;padding:10px 20px 0;min-width:0;flex-shrink:0;position:sticky;top:0;z-index:2;background:var(--paper)}
 .conversation-tabs [role=tablist]{flex:1}
 .conversation-tab{display:flex;flex-shrink:0;position:relative;border-radius:5px}
 .conversation-tab [role=tab]{border-radius:5px 0 0 5px;border-right:0;min-width:0}
