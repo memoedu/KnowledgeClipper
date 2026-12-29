@@ -109,7 +109,16 @@ public sealed partial class BrowserSession(BrowserOptions options)
     sealed record SessionIndex(string Id, string Screen, FloatingRoute Route, string? Excerpt, string? ImageJob,
         List<ImageAsset> Collection, Dictionary<string,string> Receipts);
 
+    readonly SemaphoreSlim checkpointGate = new(1, 1);
+
     async Task Persist()
+    {
+        await checkpointGate.WaitAsync();
+        try { await PersistCheckpoint(); }
+        finally { checkpointGate.Release(); }
+    }
+
+    async Task PersistCheckpoint()
     {
         drafts.Save(draft);
         WorkflowJson.Save(Data + "/session.json", new SessionIndex(draft.Id, screen, route, excerpt?.Id, imageJob?.Id, collection, receipts));

@@ -4,6 +4,25 @@ using static Browser;
 
 public sealed partial class BrowserSession
 {
+    readonly Dictionary<ChatSession, CancellationTokenSource> conversationRequests = new();
+
+    async Task SendConversationAsync(ChatSession chat)
+    {
+        if (conversationRequests.ContainsKey(chat)) return;
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        conversationRequests.Add(chat, cancellation);
+        try {
+            await Coordinator(chat).SendAsync(models, ct: cancellation.Token);
+        } catch (Exception ex) {
+            chat.Binding.Error ??= ex.Message;
+        } finally {
+            conversationRequests.Remove(chat);
+            try { await Persist(); }
+            catch (Exception ex) { chat.Binding.Error ??= ex.Message; }
+            Publish();
+        }
+    }
+
     ChatCoordinator Coordinator(ChatSession session)
     {
         var root = draft.Chat!;
@@ -44,10 +63,11 @@ public sealed partial class BrowserSession
         var root = draft.Chat!;
         var aux = root.Auxiliary!.Current;
         var auxiliary = new { provider = "api", aux.Model, aux.Effort, models, busy = coordinators.GetValueOrDefault("aux")?.Busy ?? false };
-        bool Busy(ChatSession session) => coordinators.Values.Any(c => c.Session == session && c.Busy);
+        bool Busy(ChatSession session) => conversationRequests.ContainsKey(session) ||
+            coordinators.Values.Any(c => c.Session == session && c.Busy);
         var view = ChatView.Build(draft.Id, root, chatConfig.Load().Types, models, visible,
             (_, text) => text == null ? null : ChatMarkdown.ForDisplay(text, root.Assets),
-            (_, text) => text == null ? [] : ChatMarkdown.CopyMath(text), Busy, working, Busy(ChatWorkspace.Active(root)), Busy(aux),
+            (_, text) => text == null ? [] : ChatMarkdown.CopyMath(text), Busy, working || Busy(ChatWorkspace.Active(root)), Busy(ChatWorkspace.Active(root)), Busy(aux),
             string.IsNullOrEmpty(error) ? null : error, receipts, preview, auxiliary, true);
         return new { shared, chat = view };
     }
@@ -77,9 +97,15 @@ public sealed partial class BrowserSession
                 if (e.TryGetProperty("typeId",out var type)) { chatConfig.Target(type.GetString()!); target.TypeId = type.GetString()!; }
                 if (e.TryGetProperty("includeExamples",out var examples)) target.IncludeExamples = examples.GetBoolean();
                 break;
-            case "send": if (e.TryGetProperty("input",out var input)) chat.Input = input.GetString() ?? "";
-                await Coordinator(chat).SendAsync(models, ct: lifetime.Token); break;
-            case "stop": foreach (var c in coordinators.Values.Where(c => c.Busy)) await c.StopAsync(); break;
+            case "send":
+                if (conversationRequests.ContainsKey(chat)) break;
+                if (e.TryGetProperty("input",out var input)) chat.Input = input.GetString() ?? "";
+                _ = SendConversationAsync(chat); break;
+            case "stop":
+                if (conversationRequests.TryGetValue(chat, out var request)) request.Cancel();
+                else if (coordinators.Values.FirstOrDefault(c => c.Session == chat && c.Busy) is { } active) await active.StopAsync();
+                else if (coordinators.GetValueOrDefault("aux") is { Busy: true } auxiliary) await auxiliary.StopAsync();
+                break;
             case "recover": await Coordinator(chat).RecoverAsync(lifetime.Token); break;
             case "removeImage": chat.Attachments.RemoveAll(a => a.Sha256 == Text("sha256")); break;
             case "pasteImageData":
